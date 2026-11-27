@@ -1,0 +1,12 @@
+{
+  "name": "songbook",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chord sheet library, setlist builder and PDF layout editor",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

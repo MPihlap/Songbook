@@ -1,0 +1,27 @@
+# Live SQLite database (binary, changes on every save). Back it up via
+# Settings & backup -> Download backup, and commit that JSON if you want history.
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Working files of the one-off Google Doc import
+tools/andonix-import/*.json
+tools/andonix-import/*.pdf
+tools/andonix-import/*.rtf
+
+# Dependencies / tooling
+node_modules/
+__pycache__/
+*.pyc
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local Claude Code settings
+.claude/settings.local.json

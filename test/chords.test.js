@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  isChord, isChordLine, transposeChord, transposeChordLine, parseSong, splitInline,
+  targetKey, transposeSource, insertChordAt, cleanSource, stripMarks, headerParts,
+} from '../public/js/chords.js';
+
+test('chord recognition', () => {
+  for (const c of ['G', 'Am', 'F#m7b5', 'Cmaj7', 'Dsus4', 'G/B', 'C(add9)', 'Bb', 'E7#9', 'Asus2', 'Ebm', 'D/F#', 'C6', 'Gm7']) {
+    assert.ok(isChord(c), c);
+  }
+  for (const w of ['Bad', 'And', 'Be', 'Do', 'I', 'Dad', 'Can']) assert.ok(!isChord(w), w);
+});
+
+test('chord line detection', () => {
+  assert.ok(isChordLine('G              G7       C        G'));
+  assert.ok(isChordLine('| G   D/F# | Em   C | x2'));
+  assert.ok(isChordLine('Intro: G  C  D'));
+  assert.ok(isChordLine('  (Am)   N.C.'));
+  assert.ok(!isChordLine('Amazing grace, how sweet the sound'));
+  assert.ok(!isChordLine('A day in the life'));
+  assert.ok(!isChordLine('Am I wrong'));
+});
+
+test('transpose keeps columns', () => {
+  assert.equal(transposeChord('F#m7b5/C#', 2, false), 'G#m7b5/D#');
+  assert.equal(transposeChord('G', 3, true), 'Bb');
+  assert.equal(transposeChordLine('G    C    D', 2, false), 'A    D    E');
+  assert.equal(transposeChordLine('G C', 1, false), 'G# C#');
+  assert.equal(transposeChordLine('| G  N.C. |', 2, false), '| A  N.C. |');
+});
+
+test('target key picks flats', () => {
+  assert.deepEqual(targetKey('G', '', 3), { key: 'Bb', flats: true });
+  assert.deepEqual(targetKey('Em', '', 1), { key: 'Fm', flats: true });
+  assert.deepEqual(targetKey('C', '', 2), { key: 'D', flats: false });
+  assert.equal(targetKey('', 'Bb   F\nla la', 0).flats, true);
+});
+
+test('inline chords split', () => {
+  assert.deepEqual(splitInline('[G]Hello [C]world'), { chords: 'G     C', lyric: 'Hello world', marks: [] });
+  assert.deepEqual(splitInline('[Am][G]Hey'), { chords: 'Am G', lyric: '   Hey', marks: [] });
+});
+
+test('parse sections and pairs', () => {
+  const { sections } = parseSong('[Verse 1]\nG     C\nHello there\nplain line\n\n[Chorus]\n[D]Sing');
+  assert.equal(sections.length, 2);
+  assert.equal(sections[0].label, 'Verse 1');
+  assert.deepEqual(sections[0].units.map((u) => u.kind), ['pair', 'lyric']);
+  assert.equal(sections[0].units[0].line, 1);
+  assert.equal(sections[1].units[0].kind, 'pair');
+});
+
+test('transpose source + insert chord', () => {
+  assert.equal(transposeSource('[Verse]\nG   C\nla la\n[D]x', 2, false), '[Verse]\nA   D\nla la\n[E]x');
+  assert.equal(insertChordAt('hello world', 0, 6, 'G').text, '      G\nhello world');
+  assert.equal(insertChordAt('C\nhello world', 1, 6, 'G').text, 'C     G\nhello world');
+});
+
+test('UG raw markup stripped', () => {
+  assert.equal(cleanSource('[ch]G[/ch]   [ch]C[/ch]'), 'G   C');
+});
+
+test('highlight marks are zero-width', () => {
+  const r = stripMarks('Hey ==sha la la== ++NB++');
+  assert.equal(r.text, 'Hey sha la la NB');
+  assert.deepEqual(r.marks, [{ s: 4, e: 13, type: 'hl' }, { s: 14, e: 16, type: 'cue' }]);
+  const { sections } = parseSong('G       C\n==Sha la la la==\n++D   A++');
+  const [pair, ch] = sections[0].units;
+  assert.equal(pair.lyric, 'Sha la la la');
+  assert.deepEqual(pair.lyricMarks, [{ s: 0, e: 12, type: 'hl' }]);
+  assert.equal(ch.kind, 'chords');
+  assert.deepEqual(ch.chordMarks, [{ s: 0, e: 5, type: 'cue' }]);
+  assert.equal(transposeSource('++D   A++', 2, false), '++E   B++');
+  assert.deepEqual(splitInline('[G]==Hey== you'), { chords: 'G', lyric: 'Hey you', marks: [{ s: 0, e: 3, type: 'hl' }] });
+});
+
+test('header with note or chords', () => {
+  assert.deepEqual(headerParts('[Intro] BASS LINE INTRO!'), { label: 'Intro', note: 'BASS LINE INTRO!', chords: '' });
+  assert.deepEqual(headerParts('[Intro] | A - - - | E |'), { label: 'Intro', note: '', chords: '| A - - - | E |' });
+  assert.equal(headerParts('CHORUS:').label, 'CHORUS');
+  assert.equal(headerParts('Verse 2').label, 'Verse 2');
+  assert.equal(headerParts('Bridge over troubled water'), null);
+  assert.equal(transposeSource('[Intro] | A  E |', 2, false), '[Intro] | B  F# |');
+  const { sections } = parseSong('[Intro] G  C\nla');
+  assert.equal(sections[0].label, 'Intro');
+  assert.equal(sections[0].units[0].kind, 'chords');
+});
