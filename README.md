@@ -41,6 +41,27 @@ Amazing grace, how sweet the sound
 - Shortcuts: `Ctrl+K` insert a chord above the cursor · `Ctrl+S` save · `Ctrl+P` print/PDF.
 - Changes auto-save.
 
+## Rehearsal mode
+
+**Starting it**
+- **▶ Rehearse** in a setlist starts from its first song.
+- **▶ Play** in the song editor starts at that song: within its setlist if you opened it from one, otherwise within the whole library (A–Z).
+- It goes fullscreen and keeps the screen awake.
+
+**What you see**
+- Each song looks exactly as it prints: setlist transposes, your Notes setting, and page margins cropped away so the text is as large as possible.
+- 2-page songs sit side by side when the screen allows it (landscape); otherwise they stack and scroll.
+- Set breaks show as their own cards.
+
+**Moving between songs**
+- Swipe left/right, or tap the left/right edge.
+- Keys and Bluetooth page-turner pedals: ←/→ change songs. ↓, PageDown and Space scroll a long song first, then move to the next one; ↑ and PageUp work the same way backwards.
+- Tap the middle to show the controls.
+
+**Exiting:** ✕ Edit, Esc, or leaving fullscreen opens the editor on the song you were looking at; ▶ Play there takes you back to the same spot.
+
+Fullscreen needs a browser that supports it (iPad, Android, desktop). On iPhone, add Songbook to the Home Screen for the same effect.
+
 ## Tablets
 
 The layout adapts to the screen:

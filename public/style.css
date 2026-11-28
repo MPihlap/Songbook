@@ -315,3 +315,36 @@ table.list td.actions { text-align: right; width: 1%; white-space: nowrap; }
 @media (pointer: coarse) and (max-width: 1099px) {
   .song-ed .split { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ================= REHEARSAL MODE ================= */
+.play-btn { background: #23211d; border-color: #23211d; color: #fff; }
+.play-btn:hover { background: #3a3732; border-color: #3a3732; }
+.play {
+  position: fixed; inset: 0; height: 100vh; height: var(--app-h, 100dvh); z-index: 40;
+  background: #2b2a27; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none;
+}
+.pl-stage {
+  flex: 1; min-height: 0; overflow: auto; display: flex; padding: 8px;
+  touch-action: pan-y pinch-zoom; overscroll-behavior: contain;
+}
+.pl-pages { display: flex; gap: 16px; margin: auto; }
+.pl-pages.stack { flex-direction: column; }
+.pl-crop { overflow: hidden; background: #fff; flex-shrink: 0; box-shadow: 0 2px 14px rgba(0,0,0,.45); border-radius: 2px; }
+.pl-crop .page { box-shadow: none; }
+.pl-break { margin: auto; text-align: center; color: #fff; font: 800 52px/1.2 var(--sans); letter-spacing: .03em; padding: 0 24px; }
+.pl-break small { display: block; font-size: 22px; font-weight: 400; opacity: .7; margin-top: 14px; letter-spacing: 0; }
+.pl-hud {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  background: linear-gradient(rgba(20,18,15,.94), rgba(20,18,15,.8)); color: #fff;
+  opacity: 0; pointer-events: none; transition: opacity .25s;
+}
+.play.hud-on .pl-hud { opacity: 1; pointer-events: auto; }
+.pl-title { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-btn { background: rgba(255,255,255,.13); border-color: transparent; color: #fff; min-width: 44px; min-height: 40px; font-size: 17px; }
+.pl-btn:hover { background: rgba(255,255,255,.24); border-color: transparent; }
+.pl-btn:disabled { opacity: .3; }
+.pl-next {
+  position: absolute; right: 12px; bottom: 10px; padding: 5px 11px; border-radius: 7px; font-size: 14px;
+  color: #fff; background: rgba(20,18,15,.78); opacity: 0; transition: opacity .25s; pointer-events: none;
+}
+.play.hud-on .pl-next { opacity: 1; }

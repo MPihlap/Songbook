@@ -198,9 +198,12 @@ $('#btn-who').onclick = pickMember;
 // ---------------- router ----------------
 const routes = [
   [/^#\/songs\/?$/, viewSongs],
-  [/^#\/song\/(\d+)$/, (m) => viewEditor(Number(m[1]))],
+  // ?sl=ID: the song was opened from that setlist (Back and Play stay within it)
+  [/^#\/song\/(\d+)(?:\?sl=(\d+))?$/, (m) => viewEditor(Number(m[1]), m[2] ? Number(m[2]) : null)],
   [/^#\/setlists\/?$/, viewSetlists],
   [/^#\/setlist\/(\d+)$/, (m) => viewSetlist(Number(m[1]))],
+  // rehearsal mode: #/play/setlist/6/0 (slide index), #/play/setlist/6/s7 (start at song 7), #/play/song/7
+  [/^#\/play\/(setlist|song)\/(\d+)(?:\/(s?\d+))?$/, (m) => viewPlay(m[1], Number(m[2]), m[3] || '0')],
 ];
 let cleanup = null;
 async function route() {
@@ -344,15 +347,16 @@ function highlightSource(text, overflow, wrapped) {
   }).join('\n') + '\n ';
 }
 
-async function viewEditor(id) {
+async function viewEditor(id, fromSetlist = null) {
   const song = await api.song(id);
   if (!song) throw new Error('Song not found');
   song.layout = { fontSize: settings.fontSize, columns: settings.columns, fit: false, ...song.layout };
   const zoom = localStorage.getItem('songbook.zoom') || 'fit';
+  const backHref = fromSetlist ? `#/setlist/${fromSetlist}` : '#/songs';
 
   view.innerHTML = `<div class="ed song-ed tab-edit">
     <div class="meta">
-      <a class="back" href="#/songs" title="Back to songs">←</a>
+      <a class="back" href="${backHref}" title="${fromSetlist ? 'Back to the setlist' : 'Back to songs'}">←</a>
       <input class="title-in" data-f="title" placeholder="Title">
       <input data-f="artist" placeholder="Artist" style="width:180px">
       <label class="inline">Key <input class="xs" data-f="key" placeholder="key"></label>
@@ -365,6 +369,7 @@ async function viewEditor(id) {
       </span>
       <div class="spacer"></div>
       <span class="save-state" id="state">Saved</span>
+      <button class="play-btn" id="play" title="Fullscreen, swipe between ${fromSetlist ? 'the setlist’s songs' : 'songs'}">▶ Play</button>
     </div>
     <div class="tabbar" id="tabs"><button data-tab="edit" class="on">Edit</button><button data-tab="preview">Preview</button></div>
     <div class="split" id="split">
@@ -581,6 +586,7 @@ async function viewEditor(id) {
     printHtml(songPagesHtml(res), [song.title, song.artist].filter(Boolean).join(' - ') || 'Song');
   };
   $('#print').onclick = doPrint;
+  $('#play').onclick = () => startPlay(fromSetlist ? `#/play/setlist/${fromSetlist}/s${id}` : `#/play/song/${id}`);
 
   // splitter drag
   const splitter = $('#splitter');
@@ -756,7 +762,8 @@ async function viewSetlist(id) {
       </section>
       <section class="pane items-pane">
         <div class="tools"><b id="count"></b><span class="muted" id="total"></span><div class="spacer"></div>
-          <button id="add-break" title="Insert a set break / heading">+ Break</button></div>
+          <button id="add-break" title="Insert a set break / heading">+ Break</button>
+          <button class="play-btn" id="rehearse" title="Fullscreen, swipe through the setlist">▶ Rehearse</button></div>
         <ol class="items" id="items"></ol>
         <textarea class="sl-notes" id="notes" placeholder="Notes (not printed)"></textarea>
       </section>
@@ -822,7 +829,7 @@ async function viewSetlist(id) {
       const d = parseDuration(s.duration); secs += d; setSecs += d;
       const key = s.key ? targetKey(s.key, '', it.transpose).key : '';
       return `<li data-idx="${idx}"><span class="grip">⋮⋮</span><span class="num">${n}</span>
-        <span class="t"><a href="#/song/${it.song_id}">${esc(s.title)}</a><small>${esc(s.artist || '')}</small>
+        <span class="t"><a href="#/song/${it.song_id}?sl=${id}">${esc(s.title)}</a><small>${esc(s.artist || '')}</small>
           <input class="item-note" data-note="${idx}" value="${esc(it.notes || '')}" placeholder="+ note (version, who sings…)"></span>
         <span class="key"><button class="icon" data-tp="${idx}" data-d="-1" title="Transpose down for this gig">−</button>
           <b class="${it.transpose ? 'shifted' : ''}" title="${it.transpose ? `Transposed ${it.transpose > 0 ? '+' : ''}${it.transpose} from ${esc(s.key || 'original')}` : 'Original key'}">${esc(key || (it.transpose ? (it.transpose > 0 ? '+' : '') + it.transpose : '–'))}</b>
@@ -931,6 +938,7 @@ async function viewSetlist(id) {
   $('#o-songs').onchange = (e) => { sl.options.songs = e.target.checked; changed(); };
   $('#notes-view').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
   $('#zoom').onchange = (e) => { localStorage.setItem('songbook.zoom.sl', e.target.value); fitPreview($('#preview'), e.target.value); };
+  $('#rehearse').onclick = () => startPlay(`#/play/setlist/${id}/0`);
   $('#print').onclick = async () => {
     const { html } = await buildSetlistDoc(sl, sl.options);
     if (html) printHtml(html, [sl.name, sl.date].filter(Boolean).join(' '));
@@ -945,6 +953,219 @@ async function viewSetlist(id) {
   renderItems();
   await document.fonts.ready;
   renderPreview.flush();
+}
+
+// ---------------- rehearsal mode (fullscreen, swipe between songs) ----------------
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+function requestFs() {
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  try { const p = req?.call(el); p?.catch?.(() => {}); } catch { /* not supported (e.g. iPhone): the overlay still fills the window */ }
+}
+function exitFs() {
+  if (!fsElement()) return;
+  const ex = document.exitFullscreen || document.webkitExitFullscreen;
+  try { const p = ex?.call(document); p?.catch?.(() => {}); } catch {}
+}
+/** Called from a click: fullscreen must be requested inside the user gesture, then the route opens. */
+function startPlay(hash) {
+  requestFs();
+  location.hash = hash;
+}
+
+async function viewPlay(kind, id, startArg) {
+  // build the list of slides: songs (with the setlist's transpose) and set-break cards
+  let slides;
+  if (kind === 'setlist') {
+    const sl = await api.setlist(id);
+    let n = 0;
+    slides = sl.items.map((it) => (it.kind === 'break'
+      ? { kind: 'break', label: it.label || 'Break' }
+      : { kind: 'song', songId: it.song_id, transpose: it.transpose, title: it.title, n: ++n }));
+    slides.setName = sl.name;
+  } else {
+    slides = (await api.songs()).map((s) => ({ kind: 'song', songId: s.id, transpose: 0, title: s.title }));
+  }
+  if (!slides.length) { location.hash = kind === 'setlist' ? `#/setlist/${id}` : '#/songs'; return; }
+  const songCount = slides.filter((s) => s.kind === 'song').length;
+  let pos = 0;
+  if (kind === 'song') pos = Math.max(0, slides.findIndex((s) => s.songId === id));
+  else if (startArg.startsWith('s')) pos = Math.max(0, slides.findIndex((s) => s.songId === Number(startArg.slice(1))));
+  else pos = Math.min(slides.length - 1, Number(startArg) || 0);
+
+  // fetch every song up front so swiping is instant
+  const cache = new Map();
+  const getPlaySong = (sid) => { if (!cache.has(sid)) cache.set(sid, api.song(sid)); return cache.get(sid); };
+  slides.filter((s) => s.kind === 'song').forEach((s) => getPlaySong(s.songId));
+
+  view.innerHTML = `<div class="play" id="play-root">
+    <div class="pl-stage" id="pl-stage"></div>
+    <div class="pl-hud" id="pl-hud">
+      <button class="pl-btn" id="pl-exit" title="Exit and edit this song (Esc)">✕ Edit</button>
+      <div class="pl-title" id="pl-title"></div>
+      <button class="pl-btn" id="pl-fs" title="Fullscreen">⛶</button>
+      <button class="pl-btn" id="pl-prev" title="Previous (←)">‹</button>
+      <button class="pl-btn" id="pl-next" title="Next (→)">›</button>
+    </div>
+    <div class="pl-next" id="pl-nexthint"></div>
+  </div>`;
+  const root = $('#play-root'), stage = $('#pl-stage'), hud = $('#pl-hud');
+
+  const slideHash = () => `#/play/${kind}/${kind === 'setlist' ? `${id}/${pos}` : slides[pos].songId}`;
+  const nextSongTitle = () => slides.slice(pos + 1).find((s) => s.kind === 'song')?.title;
+
+  /** Scale the cropped pages to the screen: whole page(s) if they fit, otherwise fit width and scroll. */
+  const fit = () => {
+    const wrap = $('.pl-pages', stage);
+    if (!wrap) return;
+    const crops = $$('.pl-crop', wrap);
+    if (!crops.length) return;
+    wrap.style.zoom = 1;
+    const pw = crops[0].offsetWidth, ph = crops[0].offsetHeight, gap = 16;
+    const W = stage.clientWidth - 16, H = stage.clientHeight - 16;
+    const single = Math.min(W / pw, H / ph);
+    const side = Math.min(H / ph, (W - gap * (crops.length - 1)) / (crops.length * pw));
+    const sideBySide = crops.length === 1 || side >= single * 0.75;
+    wrap.classList.toggle('stack', !sideBySide);
+    wrap.style.zoom = sideBySide ? (crops.length === 1 ? single : side) : W / pw;
+  };
+
+  let renderToken = 0;
+  const render = async () => {
+    const token = ++renderToken;
+    const s = slides[pos];
+    let html;
+    if (s.kind === 'break') {
+      const next = nextSongTitle();
+      html = `<div class="pl-break"><div>${esc(s.label)}</div>${next ? `<small>Next: ${esc(next)}</small>` : ''}</div>`;
+    } else {
+      const song = await getPlaySong(s.songId);
+      if (token !== renderToken) return;
+      const res = layoutSong(song, { settings, transpose: s.transpose, badge: s.n ?? null, notes: notesOpt() });
+      const { geo } = res;
+      // crop the page margins so the music is as large as possible
+      const crop = `width:${geo.contentW}mm;height:${geo.contentH}mm`;
+      const shift = `margin-left:-${geo.m.l}mm;margin-top:-${geo.m.t}mm`;
+      const holder = document.createElement('div');
+      holder.innerHTML = songPagesHtml(res);
+      html = `<div class="pl-pages">${$$('.page', holder).map((p) => {
+        p.setAttribute('style', `${p.getAttribute('style')};${shift}`);
+        return `<div class="pl-crop" style="${crop}">${p.outerHTML}</div>`;
+      }).join('')}</div>`;
+    }
+    stage.innerHTML = html;
+    stage.scrollTop = 0;
+    fit();
+    const label = s.kind === 'song'
+      ? `${s.n ? `${s.n}/${songCount} · ` : ''}${s.title}`
+      : s.label;
+    $('#pl-title').textContent = slides.setName ? `${label} — ${slides.setName}` : label;
+    const next = nextSongTitle();
+    $('#pl-nexthint').textContent = next ? `Next: ${next}` : 'End';
+    $('#pl-prev').disabled = pos === 0;
+    $('#pl-next').disabled = pos === slides.length - 1;
+    history.replaceState(null, '', slideHash()); // keep the URL on this slide without re-routing
+  };
+  const go = (d) => {
+    const p = pos + d;
+    if (p < 0 || p >= slides.length) return;
+    pos = p;
+    render();
+  };
+
+  // the controls fade out after a few seconds; a tap in the middle brings them back
+  let hudTimer;
+  const showHud = () => {
+    root.classList.add('hud-on');
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => root.classList.remove('hud-on'), 3500);
+  };
+
+  // exiting (✕, Esc, leaving fullscreen) opens the editor on the current song
+  let leaving = false;
+  const exit = () => {
+    if (leaving) return;
+    leaving = true;
+    exitFs();
+    const s = slides[pos];
+    location.hash = s.kind === 'song'
+      ? `#/song/${s.songId}${kind === 'setlist' ? `?sl=${id}` : ''}`
+      : `#/setlist/${id}`;
+  };
+
+  // swipe left/right = next/previous; tap the left/right edge = previous/next; tap the middle = controls
+  let start = null;
+  stage.addEventListener('pointerdown', (e) => { start = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  stage.addEventListener('pointercancel', () => { start = null; }); // the browser took over (vertical scroll)
+  stage.addEventListener('pointerup', (e) => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y, dt = Date.now() - start.t;
+    start = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 1000) { go(dx < 0 ? 1 : -1); return; }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+      const x = e.clientX / stage.clientWidth;
+      if (x < 0.22) go(-1);
+      else if (x > 0.78) go(1);
+      else if (root.classList.contains('hud-on')) root.classList.remove('hud-on');
+      else showHud();
+    }
+  });
+  $('#pl-prev').onclick = () => { go(-1); showHud(); };
+  $('#pl-next').onclick = () => { go(1); showHud(); };
+  $('#pl-exit').onclick = exit;
+  $('#pl-fs').onclick = () => (fsElement() ? exitFs() : requestFs());
+  hud.addEventListener('pointerdown', () => showHud());
+
+  // keyboard and Bluetooth page-turner pedals; Down/PageDown/Space scroll a long song before moving on
+  const onKey = (e) => {
+    if (e.target.closest?.('input, textarea, select')) return;
+    const atBottom = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4;
+    const atTop = stage.scrollTop <= 4;
+    const page = () => stage.scrollBy({ top: stage.clientHeight * 0.85, behavior: 'smooth' });
+    const pageUp = () => stage.scrollBy({ top: -stage.clientHeight * 0.85, behavior: 'smooth' });
+    switch (e.key) {
+      case 'ArrowRight': go(1); break;
+      case 'ArrowLeft': go(-1); break;
+      case 'ArrowDown': case 'PageDown': case ' ': if (atBottom) go(1); else page(); break;
+      case 'ArrowUp': case 'PageUp': if (atTop) go(-1); else pageUp(); break;
+      case 'Escape': exit(); break;
+      default: return;
+    }
+    e.preventDefault();
+  };
+
+  // keep the screen awake while rehearsing
+  let wake = null;
+  const lock = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch { wake = null; } };
+  const onVisible = () => { if (document.visibilityState === 'visible') lock(); };
+  // leaving browser fullscreen (Esc, gesture) also exits to the editor
+  let wasFs = !!fsElement();
+  const onFsChange = () => {
+    if (fsElement()) { wasFs = true; return; }
+    if (wasFs) exit();
+  };
+
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onVisible);
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  window.addEventListener('resize', fit);
+  cleanup = () => {
+    leaving = true;
+    clearTimeout(hudTimer);
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisible);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    document.removeEventListener('webkitfullscreenchange', onFsChange);
+    window.removeEventListener('resize', fit);
+    wake?.release?.().catch?.(() => {});
+    exitFs();
+  };
+
+  lock();
+  await document.fonts.ready;
+  await render();
+  showHud();
 }
 
 // ---------------- settings ----------------
