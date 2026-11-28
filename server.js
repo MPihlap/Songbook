@@ -5,9 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_SONGS } from './seed.js';
+import { handleAuth, authEnabled } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3070;
+const HOST = process.env.HOST || '127.0.0.1'; // 0.0.0.0 in the container
 const DB_PATH = process.env.SONGBOOK_DB || path.join(__dirname, 'data', 'songbook.db');
 const PUBLIC = path.join(__dirname, 'public');
 
@@ -16,6 +18,8 @@ const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA journal_mode = WAL;
+  PRAGMA busy_timeout = 5000;
+  PRAGMA synchronous = NORMAL;
   CREATE TABLE IF NOT EXISTS songs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL DEFAULT '',
@@ -192,6 +196,8 @@ async function readBody(req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    if (url.pathname === '/healthz') return send(res, 200, { ok: true });
+    if (await handleAuth(req, res, url)) return;
     if (url.pathname.startsWith('/api/')) {
       for (const r of routes) {
         const m = r.method === req.method && url.pathname.match(r.re);
@@ -212,6 +218,14 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Songbook running at http://localhost:${PORT}  (database: ${DB_PATH})`);
+server.listen(PORT, HOST, () => {
+  console.log(`Songbook running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (database: ${DB_PATH}${authEnabled ? ', password required' : ''})`);
 });
+
+// Cloud Run sends SIGTERM before stopping the container: finish requests and close the DB cleanly.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    server.close(() => { try { db.close(); } catch {} process.exit(0); });
+    setTimeout(() => process.exit(0), 5000).unref();
+  });
+}

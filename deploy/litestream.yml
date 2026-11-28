@@ -1,0 +1,6 @@
+# Litestream: continuously replicates the SQLite database to Cloud Storage.
+# LITESTREAM_BUCKET is set on the Cloud Run service (see deploy/deploy.ps1).
+dbs:
+  - path: /data/songbook.db
+    replica:
+      url: gs://${LITESTREAM_BUCKET}/songbook.db

@@ -50,13 +50,39 @@ PDF: click *Print / PDF*, choose **Save as PDF**. Margins are handled by the app
 
 Direct print links: `/?print=song:ID` and `/?print=setlist:ID`.
 
+## Hosting on Google Cloud Run
+
+The same app runs on Cloud Run. Cloud Run's disk is temporary, so [Litestream](https://litestream.io) keeps the database in a Cloud Storage bucket:
+- When the container starts, it restores the database from the bucket.
+- While it runs, it streams every change back, about once a second.
+
+A shared **band password** protects the app. It only switches on when `SONGBOOK_PASSWORD` is set.
+
+**One-time setup:**
+1. Create a Google Cloud project with billing enabled.
+2. Install the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and run `gcloud auth login`.
+3. From this folder, in PowerShell: `.\deploy\deploy.ps1 -ProjectId <your-project-id>`
+
+The script enables the APIs, creates the bucket (with versioning) and a service account, and asks for the band password (stored in Secret Manager). It then builds and deploys, and prints the app's URL. Run the same command again to deploy updates, or add `-NewPassword` to change the password.
+
+**Move your songs over:**
+1. Local app: *Settings & backup → Download backup*.
+2. Hosted app: *Settings & backup → Restore from file*.
+
+**Good to know:**
+- **One instance only.** It's deployed with `--max-instances 1`, because SQLite needs a single writer. Deploy when nobody is editing: during a rollout the old and new versions overlap briefly.
+- **Cost:** with `--no-cpu-throttling`, Litestream can keep syncing between requests. The instance scales to zero after about 15 idle minutes, so a band's use normally stays within Cloud Run's free tier. Storage costs cents.
+- **Startup delay:** the first visit after a quiet period takes a few seconds to start up.
+- **Backups:** besides the live copy, the bucket keeps overwritten files for 30 days. *Download backup* in the app still gives you a readable JSON copy to keep in git.
+- **Files:** `Dockerfile`, `deploy/entrypoint.sh` (restore, then run under Litestream), `deploy/litestream.yml`, `deploy/deploy.ps1`.
+
 ## Importing
 
 `node tools/import-json.mjs data.json` loads songs and setlists from JSON into the running server. Songs with an existing title are updated, not duplicated. `tools/andonix-import/` holds the conversion used for the band's Google Doc.
 
 ## Files
 
-- `server.js`: HTTP + SQLite API
+- `server.js`: HTTP + SQLite API; `auth.js`: optional band password
 - `public/js/chords.js`: chord detection, parsing, transposition (unit-tested: `npm test`)
 - `public/js/sheet.js`: measuring and pagination (the same HTML is used for preview and print)
 - `public/js/app.js`: UI
