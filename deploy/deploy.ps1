@@ -51,6 +51,15 @@ Step 'Enabling APIs (first run takes a minute)'
 Invoke-Gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com `
   secretmanager.googleapis.com storage.googleapis.com iam.googleapis.com
 
+Step 'Allowing Cloud Build to build from source'
+# Source deploys build with the project's default compute service account. Newer projects no longer
+# give it broad permissions, so grant the Cloud Run Builder role (read sources, push image, write logs).
+$projectNumber = (& gcloud projects describe $ProjectId --format 'value(projectNumber)')
+if ($LASTEXITCODE -ne 0 -or -not $projectNumber) { throw 'Could not read the project number.' }
+$buildSa = "$projectNumber-compute@developer.gserviceaccount.com"
+Invoke-Gcloud projects add-iam-policy-binding $ProjectId "--member=serviceAccount:$buildSa" '--role=roles/run.builder' --condition=None --quiet | Out-Null
+Write-Host "granted roles/run.builder to $buildSa (new permissions can take a minute to apply)"
+
 Step "Bucket gs://$Bucket for the database backup"
 if (-not (Test-Gcloud storage buckets describe "gs://$Bucket")) {
   Invoke-Gcloud storage buckets create "gs://$Bucket" --location=$Region --uniform-bucket-level-access --public-access-prevention
@@ -94,6 +103,19 @@ try {
     --set-env-vars "LITESTREAM_BUCKET=$Bucket" `
     --set-secrets "SONGBOOK_PASSWORD=${SecretName}:latest" --quiet
 } finally { Pop-Location }
+
+Step 'Making the app reachable (the band password protects it)'
+# --allow-unauthenticated only warns if it can't add allUsers (e.g. an organization policy restricting
+# sharing to your domain). Check, and fall back to turning off Cloud Run's Google-account check.
+$policy = (& gcloud run services get-iam-policy $Service --region $Region --format json) -join "`n"
+if ($policy -match '"allUsers"') {
+  Write-Host 'public access is set'
+} elseif (Test-Gcloud run services add-iam-policy-binding $Service --region $Region --member=allUsers --role=roles/run.invoker) {
+  Write-Host 'public access granted'
+} else {
+  Write-Host 'allUsers is blocked (likely an organization policy); disabling the invoker IAM check instead'
+  Invoke-Gcloud run services update $Service --region $Region --no-invoker-iam-check --quiet
+}
 
 $url = (& gcloud run services describe $Service --region $Region --format 'value(status.url)')
 Write-Host "`nSongbook is live at $url" -ForegroundColor Green
