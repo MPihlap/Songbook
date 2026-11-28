@@ -1,5 +1,5 @@
 import {
-  isChordLine, classify, headerLabel, hasInlineChords, DIRECTIVE_RE, cleanSource, stripMarks,
+  isChordLine, classify, headerLabel, hasInlineChords, DIRECTIVE_RE, cleanSource, stripMarks, memberNote,
   targetKey, transposeSource, transposeChord, insertChordAt,
 } from './chords.js';
 import {
@@ -34,6 +34,11 @@ const api = {
   deleteSetlist: (id) => req('DELETE', `/api/setlists/${id}`),
   backup: () => req('GET', '/api/backup'),
   restore: (d) => req('POST', '/api/restore', d),
+  members: () => req('GET', '/api/members'),
+  addMember: (name) => req('POST', '/api/members', { name }),
+  renameMember: (id, name) => req('PUT', `/api/members/${id}`, { name }),
+  deleteMember: (id) => req('DELETE', `/api/members/${id}`),
+  saveMyNote: (id, body) => req('PUT', `/api/songs/${id}/mynote`, { body }),
 };
 
 // ---------------- settings ----------------
@@ -127,6 +132,58 @@ function zoomSelect(id, val) {
 
 let leaveGuard = null; // async fn run before navigating away (flushes saves)
 window.addEventListener('beforeunload', (e) => { if (leaveGuard?.dirty?.()) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------- band members (who is using this device) ----------------
+let members = [];
+let me = null;
+const NOTES_VIEW_KEY = 'songbook.notesView';
+const notesView = () => localStorage.getItem(NOTES_VIEW_KEY) || 'mine';
+const notesOpt = () => ({ mode: notesView(), me: me?.name || null });
+
+function setMeCookie(id) {
+  document.cookie = id
+    ? `sb_member=${id}; Path=/; Max-Age=${400 * 86400}; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
+    : 'sb_member=; Path=/; Max-Age=0';
+}
+async function loadMembers() {
+  const r = await api.members();
+  members = r.members;
+  me = r.me;
+  renderWho();
+}
+function renderWho() {
+  const b = $('#btn-who');
+  if (b) b.textContent = me ? `👤 ${me.name}` : '👤 Who are you?';
+}
+function notesSelect(id) {
+  const v = notesView();
+  return `<label class="inline" title="Personal notes: {Name: …} lines in the sheet and your private notes">Notes
+    <select id="${id}">${[['mine', 'Mine'], ['all', 'Everyone’s'], ['none', 'None']]
+    .map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+}
+function pickMember() {
+  const m = modal(`<h2>Who’s using Songbook here?</h2>
+    <p class="muted">Your private song notes and your <code>{Name: …}</code> cues are shown for you. Remembered on this device.</p>
+    <div class="picker-list">${members.map((x) => `<button data-pick="${x.id}" class="${me?.id === x.id ? 'me' : ''}">${esc(x.name)}</button>`).join('')
+      || '<span class="muted">No band members yet. Add yourself below.</span>'}</div>
+    <div class="row"><input id="pk-new" placeholder="Not listed? Your name" style="flex:1"><button id="pk-add">Add me</button></div>
+    <div class="foot"><button data-close>Close</button></div>`);
+  const choose = (member) => { setMeCookie(member.id); me = member; renderWho(); m.close(); route(); };
+  m.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick]');
+    if (b) choose(members.find((x) => x.id === Number(b.dataset.pick)));
+  });
+  const add = async () => {
+    const name = $('#pk-new', m.el).value.trim();
+    if (!name) return;
+    const created = await api.addMember(name);
+    await loadMembers();
+    choose(created);
+  };
+  $('#pk-add', m.el).onclick = add;
+  $('#pk-new', m.el).addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+}
+$('#btn-who').onclick = pickMember;
 
 // ---------------- router ----------------
 const routes = [
@@ -251,7 +308,8 @@ function highlightSource(text, overflow, wrapped) {
     const { text: plain, marks, map } = stripMarks(line);
     const cls = new Array(plain.length).fill('');
     const fill = (a, b, c) => { for (let k = a; k < b; k++) cls[k] += ` ${c}`; };
-    if (DIRECTIVE_RE.test(plain)) fill(0, plain.length, 'hl-d');
+    if (memberNote(plain)) fill(0, plain.length, 'hl-n');
+    else if (DIRECTIVE_RE.test(plain)) fill(0, plain.length, 'hl-d');
     else if (headerLabel(plain)) fill(0, plain.length, 'hl-h');
     else if (hasInlineChords(plain)) for (const m of plain.matchAll(/\[[^[\]\s]+\]/g)) fill(m.index, m.index + m[0].length, 'hl-c');
     else if (isChordLine(plain)) {
@@ -303,10 +361,13 @@ async function viewEditor(id) {
             <button class="icon mk-hl" data-mark="==" title="Harmony / backing vocal (==text==)">Harmony</button>
             <button class="icon mk-cue" data-mark="++" title="Cue for the band (++text++)">Cue</button>
             <button class="icon mk-del" data-mark="~~" title="Not sung / skip (~~text~~)">Strike</button></span>
+          <span class="grp"><button id="cue" title="Add a cue line only you see: {Name: …}">+ My cue</button></span>
           <span class="grp"><button id="help">Format help</button></span>
           <span class="warn" id="warn"></span>
         </div>
         <div class="code"><pre id="hl"></pre><textarea id="ta" spellcheck="false" autocomplete="off" wrap="off"></textarea></div>
+        <div class="my-note"><label>My notes on this song <span id="mn-state">only you see these</span></label>
+          <textarea id="mynote" placeholder="e.g. capo 2 · octave up in the bridge · watch for the ending cue"></textarea></div>
       </section>
       <div class="splitter" id="splitter"></div>
       <section class="pane">
@@ -315,6 +376,7 @@ async function viewEditor(id) {
           <span class="grp">Columns <select id="cols"><option>1</option><option>2</option><option>3</option></select></span>
           <span class="grp"><label class="inline" title="Shrink the text until the song fits on one page"><input type="checkbox" id="fit"> Fit to 1 page</label></span>
           <span class="grp">${zoomSelect('zoom', zoom)}</span>
+          <span class="grp">${notesSelect('notes')}</span>
           <span class="muted" id="pinfo"></span>
           <div class="spacer"></div>
           <button class="primary" id="print" title="Ctrl+P">Print / PDF</button>
@@ -355,7 +417,7 @@ async function viewEditor(id) {
   const renderPreview = () => {
     $$('[data-f]').forEach((el) => { song[el.dataset.f] = el.value; });
     song.body = ta.value;
-    const res = layoutSong(song, { settings });
+    const res = layoutSong(song, { settings, notes: notesOpt() });
     $('#pages').innerHTML = songPagesHtml(res);
     fitPreview(preview, $('#zoom').value);
     $('#fs').textContent = `${res.fontSize}pt`;
@@ -437,6 +499,31 @@ async function viewEditor(id) {
   }));
   $('#help').onclick = helpModal;
 
+  // private per-member notes (stored separately from the sheet)
+  const myNote = $('#mynote');
+  myNote.value = song.my_note || '';
+  if (!me) { myNote.disabled = true; myNote.placeholder = 'Pick your name (top right) to keep private notes'; }
+  let noteDirty = false;
+  const saveNote = debounce(async () => {
+    if (!noteDirty) return;
+    noteDirty = false;
+    $('#mn-state').textContent = 'saving…';
+    try { await api.saveMyNote(id, myNote.value); $('#mn-state').textContent = 'saved · only you see these'; }
+    catch (e) { noteDirty = true; $('#mn-state').textContent = `not saved: ${e.message}`; }
+  }, 600);
+  myNote.addEventListener('input', () => { song.my_note = myNote.value; noteDirty = true; $('#mn-state').textContent = 'unsaved…'; saveNote(); renderSoon(); });
+  $('#notes').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
+  $('#cue').onclick = () => {
+    if (!me) { pickMember(); return; }
+    const tag = me.name.split(/\s+/)[0];
+    const lineStart = ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1;
+    ta.focus();
+    ta.setSelectionRange(lineStart, lineStart);
+    document.execCommand('insertText', false, `{${tag}: }\n`);
+    const caret = lineStart + tag.length + 3;
+    ta.setSelectionRange(caret, caret);
+  };
+
   $$('[data-fs]').forEach((b) => b.addEventListener('click', () => {
     song.layout.fontSize = Math.max(6, Math.min(24, (Number(song.layout.fontSize) || 11) + Number(b.dataset.fs)));
     changed(); renderPreview();
@@ -493,7 +580,10 @@ async function viewEditor(id) {
   window.addEventListener('resize', onResize);
   cleanup = () => { document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize); renderSoon.cancel(); };
   leaveGuard = async () => { if (dirty) await save.flush(); };
-  leaveGuard.dirty = () => dirty;
+  leaveGuard.dirty = () => dirty || noteDirty;
+  const songGuard = leaveGuard;
+  leaveGuard = async () => { await songGuard(); if (noteDirty) saveNote.flush(); };
+  leaveGuard.dirty = () => dirty || noteDirty;
 
   await document.fonts.ready;
   renderPreview();
@@ -524,6 +614,9 @@ Amazing grace, how sweet the sound</pre>
     <p class="muted">Markers take no space when printed, so chords stay aligned (in the editor they push the text 2 characters right). Select text and use the Harmony / Cue / Strike buttons.</p>
     <h3>Long lines</h3>
     <p>Lines wider than the column wrap automatically, together with their chords. Wrapped lines are underlined in the editor.</p>
+    <h3>Personal notes</h3>
+<pre>{Meelis: bass enters with the riff}</pre>
+    <p>A line tagged with a band member’s name is shown only to them (switch <b>Notes</b> to “Everyone’s” to see all). Use <b>+ My cue</b> to add one. Private notes about the whole song go in the <b>My notes</b> box below the editor.</p>
     <h3>Shortcuts</h3>
     <p><kbd>Ctrl</kbd>+<kbd>K</kbd> insert a chord above the cursor · <kbd>Ctrl</kbd>+<kbd>S</kbd> save now · <kbd>Ctrl</kbd>+<kbd>P</kbd> print / PDF · click a line in the preview to jump to it.</p>
     <p class="muted">Pasting from Ultimate Guitar strips its <code>[ch]</code>/<code>[tab]</code> markup automatically. For PDF, choose "Save as PDF" in the print dialog.</p>
@@ -589,7 +682,7 @@ async function buildSetlistDoc(sl, opts) {
     if (it.kind !== 'song') { parts.push({ kind: 'break', label: it.label }); continue; }
     const song = byId.get(it.song_id);
     n++;
-    const res = opts.songs ? layoutSong(song, { settings, transpose: it.transpose, badge: n }) : null;
+    const res = opts.songs ? layoutSong(song, { settings, transpose: it.transpose, badge: n, notes: notesOpt() }) : null;
     parts.push({ kind: 'song', n, song, res, key: targetKey(song.key, song.body, it.transpose).key });
   }
   let page = opts.cover ? 2 : 1;
@@ -638,6 +731,7 @@ async function viewSetlist(id) {
           <span class="grp"><label class="inline"><input type="checkbox" id="o-cover"> Set list page</label></span>
           <span class="grp"><label class="inline"><input type="checkbox" id="o-songs"> Song sheets</label></span>
           <span class="grp">${zoomSelect('zoom', zoom)}</span>
+          <span class="grp">${notesSelect('notes')}</span>
           <span class="muted" id="pinfo"></span>
           <div class="spacer"></div>
           <button class="primary" id="print">Print / PDF</button>
@@ -784,6 +878,7 @@ async function viewSetlist(id) {
   }
   $('#o-cover').onchange = (e) => { sl.options.cover = e.target.checked; changed(); };
   $('#o-songs').onchange = (e) => { sl.options.songs = e.target.checked; changed(); };
+  $('#notes').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
   $('#zoom').onchange = (e) => { localStorage.setItem('songbook.zoom.sl', e.target.value); fitPreview($('#preview'), e.target.value); };
   $('#print').onclick = async () => {
     const { html } = await buildSetlistDoc(sl, sl.options);
@@ -808,6 +903,9 @@ $('#btn-settings').onclick = () => {
     <div class="row"><label>Default text size</label><input id="s-fs" type="number" min="6" max="24" step="0.5" style="width:80px"> pt <span class="muted">(new songs)</span></div>
     <div class="row"><label>Default columns</label><select id="s-cols"><option>1</option><option>2</option><option>3</option></select></div>
     <div class="row"><label>Chord colour</label><input id="s-color" type="color"><label class="inline"><input type="checkbox" id="s-colored"> Print chords in colour</label></div>
+    <h3>Band members</h3>
+    <ul class="members" id="s-members"></ul>
+    <div class="row"><input id="s-mnew" placeholder="Add a member" style="flex:1"><button id="s-madd">Add</button></div>
     <h3>Backup</h3>
     <p class="muted">Everything is stored in <code>songbook/data/songbook.db</code>. You can also download a JSON backup and restore it later or on another computer.</p>
     <div class="row"><button id="s-backup">Download backup</button><button id="s-restore">Restore from file…</button><input type="file" id="s-file" accept=".json" hidden></div>
@@ -815,6 +913,34 @@ $('#btn-settings').onclick = () => {
   const el = m.el;
   $('#s-paper', el).value = settings.paper; $('#s-fs', el).value = settings.fontSize; $('#s-cols', el).value = String(settings.columns);
   $('#s-color', el).value = settings.chordColor; $('#s-colored', el).checked = settings.colorChords;
+  const renderMembers = () => {
+    $('#s-members', el).innerHTML = members.map((x) => `<li><input value="${esc(x.name)}" data-mid="${x.id}" style="flex:1">
+      ${me?.id === x.id ? '<span class="muted">(you)</span>' : ''}<button class="icon danger" data-mdel="${x.id}" title="Remove">✕</button></li>`).join('')
+      || '<li class="muted">Nobody yet.</li>';
+  };
+  renderMembers();
+  $('#s-madd', el).onclick = async () => {
+    const name = $('#s-mnew', el).value.trim();
+    if (!name) return;
+    await api.addMember(name);
+    $('#s-mnew', el).value = '';
+    await loadMembers(); renderMembers();
+  };
+  $('#s-members', el).addEventListener('change', async (e) => {
+    const inp = e.target.closest('[data-mid]');
+    if (!inp || !inp.value.trim()) return;
+    await api.renameMember(Number(inp.dataset.mid), inp.value.trim());
+    await loadMembers(); renderMembers();
+  });
+  $('#s-members', el).addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-mdel]');
+    if (!b) return;
+    const x = members.find((y) => y.id === Number(b.dataset.mdel));
+    if (!(await confirmModal('Remove band member?', `${x.name} and their private song notes will be deleted. {${x.name}: …} lines in sheets stay.`, 'Remove'))) return;
+    await api.deleteMember(x.id);
+    if (me?.id === x.id) setMeCookie(null);
+    await loadMembers(); renderMembers();
+  });
   $('#s-save', el).onclick = () => {
     saveSettings({ paper: $('#s-paper', el).value, fontSize: Number($('#s-fs', el).value) || 11, columns: Number($('#s-cols', el).value),
       chordColor: $('#s-color', el).value, colorChords: $('#s-colored', el).checked });
@@ -849,9 +975,10 @@ if (directPrint) {
   const [kind, pid] = directPrint.split(':');
   (async () => {
     await document.fonts.ready;
+    await loadMembers();
     let html = '';
     if (kind === 'song') {
-      html = songPagesHtml(layoutSong(await api.song(Number(pid)), { settings }));
+      html = songPagesHtml(layoutSong(await api.song(Number(pid)), { settings, notes: notesOpt() }));
     } else if (kind === 'setlist') {
       const sl = await api.setlist(Number(pid));
       html = (await buildSetlistDoc(sl, { cover: true, songs: true, ...sl.options })).html;
@@ -863,5 +990,7 @@ if (directPrint) {
     document.body.dataset.ready = '1';
   })();
 } else {
-  route();
+  loadMembers()
+    .catch(() => {})
+    .then(() => { route(); if (!me) pickMember(); });
 }

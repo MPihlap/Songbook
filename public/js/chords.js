@@ -171,7 +171,31 @@ function wholeLineMark(text, marks) {
 
 export const HEADER_RE = /^\s*\[([^[\]]+)\]\s*$/;
 const LABEL_LINE_RE = /^(intro|verse|pre[- ]?chorus|chorus|bridge|outro|solo|interlude|instrumental|refrain|hook|tag|coda|ending|break|riff|middle 8)\b[^:]{0,20}:$/i;
-export const DIRECTIVE_RE = /^\s*\{(\w+)(?::\s*(.*?))?\}\s*$/;
+export const DIRECTIVE_RE = /^\s*\{([^:{}]+?)(?::\s*(.*?))?\}\s*$/;
+
+// Real ChordPro directives; any other `{Name: text}` line is a band member's note.
+const KNOWN_DIRECTIVES = new Set(('c comment ci comment_italic cb comment_box soc start_of_chorus eoc end_of_chorus sov start_of_verse '
+  + 'eov end_of_verse sob start_of_bridge eob end_of_bridge sot start_of_tab eot end_of_tab sog start_of_grid eog end_of_grid '
+  + 'title t subtitle st artist composer lyricist arranger album year key capo tempo time duration copyright meta sortartist '
+  + 'new_page np new_physical_page npp column_break colb columns col define chord textfont textsize textcolour textcolor '
+  + 'chordfont chordsize chordcolour chordcolor titles grid g no_grid ng highlight image tag').split(' '));
+
+/** `{Meelis: bass enters here}` -> { who: 'Meelis', text: 'bass enters here' }, else null. */
+export function memberNote(line) {
+  const d = line.match(DIRECTIVE_RE);
+  if (!d || d[2] === undefined) return null;
+  const who = d[1].trim();
+  const key = who.toLowerCase();
+  if (KNOWN_DIRECTIVES.has(key) || /^(x_|start_of|end_of)/.test(key)) return null;
+  return { who, text: d[2] };
+}
+
+const foldName = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+/** Does a note tag ("Meelis") belong to a member name ("Meelis" or "Meelis Pihlap")? */
+export function noteIsFor(tag, memberName) {
+  const t = foldName(tag), m = foldName(memberName);
+  return !!t && !!m && (t === m || t === m.split(/\s+/)[0]);
+}
 const INLINE_RE = /\[([^[\]\s]+)\]/g;
 
 /** Strip Ultimate Guitar's raw [ch]..[/ch] / [tab]..[/tab] markup and normalise whitespace. */
@@ -259,9 +283,11 @@ export function parseSong(body, { transpose = 0, flats = false } = {}) {
       if (cur && cur.units.length) cur = null;
       continue;
     }
+    const mn = memberNote(raw);
+    if (mn) { add({ kind: 'mnote', who: mn.who, text: mn.text, line: i }); continue; }
     const d = raw.match(DIRECTIVE_RE);
     if (d) {
-      const name = d[1].toLowerCase();
+      const name = d[1].trim().toLowerCase();
       if (['c', 'comment', 'ci', 'comment_italic', 'cb', 'comment_box'].includes(name)) add({ kind: 'comment', text: d[2] || '', line: i });
       else if (name === 'soc' || name === 'start_of_chorus') open(d[2] || 'Chorus');
       else if (name === 'sov' || name === 'start_of_verse') open(d[2] || 'Verse');

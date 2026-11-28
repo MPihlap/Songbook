@@ -1,6 +1,6 @@
 // Sheet rendering + pagination. Measures every unit in a hidden DOM node with the exact
 // same CSS the printed page uses, then packs them into page columns. Preview == PDF.
-import { parseSong, targetKey, classify } from './chords.js';
+import { parseSong, targetKey, classify, noteIsFor } from './chords.js';
 
 export const PAPER = { A4: { w: 210, h: 297 }, Letter: { w: 215.9, h: 279.4 } };
 const MM = 96 / 25.4;
@@ -78,7 +78,7 @@ const sliceMarks = (marks = [], a, b, shift) => marks
 
 /** Split a unit into column-width pieces, chords travelling with their lyric. */
 function wrapUnit(u, max) {
-  if (u.kind === 'comment') return [u];
+  if (u.kind === 'comment' || u.kind === 'mnote') return [u];
   const chords = u.kind === 'lyric' ? '' : u.chords;
   const lyric = u.kind === 'chords' ? '' : (u.kind === 'lyric' ? u.text : u.lyric);
   const lmarks = u.kind === 'lyric' ? u.marks : u.lyricMarks;
@@ -103,13 +103,14 @@ function unitHtml(u) {
     case 'pair': return `<div class="u" ${dl}><div class="cl">${chordLineHtml(u.chords, u.chordMarks)}</div><div class="ly">${richHtml(u.lyric, u.lyricMarks)}</div></div>`;
     case 'chords': return `<div class="u" ${dl}><div class="cl">${chordLineHtml(u.chords, u.chordMarks)}</div></div>`;
     case 'comment': return `<div class="u cm" ${dl}>${esc(u.text)}</div>`;
+    case 'mnote': return `<div class="u mn" ${dl}><b>${esc(u.who)}:</b> ${esc(u.text)}</div>`;
     default: return `<div class="u" ${dl}><div class="ly">${richHtml(u.text, u.marks)}</div></div>`;
   }
 }
 const labelHtml = (l, note) => `<div class="lbl">${esc(l)}${note ? ` <span class="note">${esc(note)}</span>` : ''}</div>`;
 const GAP_HTML = '<div class="gap"></div>';
 
-function songHeaderHtml(song, key, transpose, badge) {
+function songHeaderHtml(song, key, transpose, badge, privateNote) {
   const tempo = String(song.tempo || '').trim();
   const meta = [
     key && `Key <b>${esc(key)}</b>${transpose ? ` <span class="tr">(${transpose > 0 ? '+' : ''}${transpose})</span>` : ''}`,
@@ -120,6 +121,7 @@ function songHeaderHtml(song, key, transpose, badge) {
   return `<div class="sh">
     <div class="sh-t">${badge != null ? `<span class="sh-n">${esc(badge)}</span>` : ''}${esc(song.title || 'Untitled')}</div>
     <div class="sh-r"><span>${esc(song.artist || '')}</span><span class="sh-m">${meta.join('<i>·</i>')}</span></div>
+    ${privateNote ? `<div class="sh-pn"><b>${esc(privateNote.who)}:</b> ${esc(privateNote.text)}</div>` : ''}
   </div>`;
 }
 
@@ -214,12 +216,22 @@ function pack(sections, headerHtml, geo, fontPt) {
  * opts: { settings, transpose, badge, layout (overrides song.layout) }
  * returns { pages, overflow:Set<line>, fontSize, key, geo, headerHtml, layout }
  */
-export function layoutSong(song, { settings, transpose = 0, badge = null, layout: override } = {}) {
+/**
+ * notes: which personal notes to show. { mode: 'mine' | 'all' | 'none', me: member name or null }.
+ * 'mine' shows {Name: ...} lines tagged for `me` plus `song.my_note`; 'all' shows every tagged line plus my_note.
+ */
+export function layoutSong(song, { settings, transpose = 0, badge = null, layout: override, notes = { mode: 'none' } } = {}) {
   const layout = { fontSize: settings.fontSize, columns: settings.columns, fit: false, ...(song.layout || {}), ...(override || {}) };
   layout.columns = Math.min(3, Math.max(1, Number(layout.columns) || 1));
   const { key, flats } = targetKey(song.key, song.body, transpose);
-  const { sections } = parseSong(song.body || '', { transpose, flats });
-  const headerHtml = songHeaderHtml(song, key, transpose, badge);
+  const keepNote = (u) => u.kind !== 'mnote'
+    || (u.text.trim() && (notes.mode === 'all' || (notes.mode === 'mine' && noteIsFor(u.who, notes.me))));
+  const sections = parseSong(song.body || '', { transpose, flats }).sections
+    .map((sec) => ({ ...sec, units: sec.units.filter(keepNote) }))
+    .filter((sec) => sec.units.length || sec.label);
+  const privateNote = notes.mode !== 'none' && notes.me && String(song.my_note || '').trim()
+    ? { who: notes.me, text: song.my_note.trim() } : null;
+  const headerHtml = songHeaderHtml(song, key, transpose, badge, privateNote);
   const geo = geometry(settings.paper, layout.columns);
   const base = Number(layout.fontSize) || 11;
   let res = pack(sections, headerHtml, geo, base);

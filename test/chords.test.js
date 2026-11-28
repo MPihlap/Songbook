@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isChord, isChordLine, transposeChord, transposeChordLine, parseSong, splitInline,
-  targetKey, transposeSource, insertChordAt, cleanSource, stripMarks, headerParts,
+  targetKey, transposeSource, insertChordAt, cleanSource, stripMarks, headerParts, memberNote, noteIsFor,
 } from '../public/js/chords.js';
 
 test('chord recognition', () => {
@@ -85,4 +85,20 @@ test('header with note or chords', () => {
   const { sections } = parseSong('[Intro] G  C\nla');
   assert.equal(sections[0].label, 'Intro');
   assert.equal(sections[0].units[0].kind, 'chords');
+});
+
+test('member notes', () => {
+  assert.deepEqual(memberNote('{Meelis: bass enters with the riff}'), { who: 'Meelis', text: 'bass enters with the riff' });
+  assert.deepEqual(memberNote('  {Andoni Moñux: count in!}'), { who: 'Andoni Moñux', text: 'count in!' });
+  for (const d of ['{c: comment}', '{title: Song}', '{key: G}', '{soc}', '{start_of_chorus: X}', '{x_custom: y}', '{Meelis}']) {
+    assert.equal(memberNote(d), null, d);
+  }
+  assert.ok(noteIsFor('Meelis', 'Meelis Pihlap'));
+  assert.ok(noteIsFor('andoni', 'Andoni Moñux'));
+  assert.ok(noteIsFor('Monux', 'Moñux'));
+  assert.ok(!noteIsFor('Andrea', 'Andoni'));
+  // a note line between a chord line and its lyric must not be paired as a lyric
+  const { sections } = parseSong('G     C\n{Meelis: octave up}\nla la');
+  assert.deepEqual(sections[0].units.map((u) => u.kind), ['chords', 'mnote', 'lyric']);
+  assert.equal(transposeSource('{Meelis: play G here}', 2, false), '{Meelis: play G here}');
 });

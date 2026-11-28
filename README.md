@@ -26,6 +26,7 @@ Amazing grace, how sweet the sound
 - `Intro: | G  D/F# | Em  C | x2`: chord-only lines.
 - `{c: Band drops out}`: a comment/cue.
 - `==Sha la la==` harmony/backing vocal (green), `++CHANGE ON THE HIT++` cue for the band (yellow), `~~skip~~` not sung (struck through). The markers take no space when printed, so chords stay aligned. The editor has Harmony / Cue / Strike buttons for the selection.
+- `{Meelis: bass enters with the riff}` is a band member's own cue. Each person sees only their own cues; the **Notes** switch (Mine / Everyone's / None) changes that, on screen and in print. The editor's **+ My cue** button adds one.
 - Lines wider than the column wrap automatically, and the chords move with their words.
 - UG's raw `[ch]…[/ch]` / `[tab]` markup is stripped on paste.
 
@@ -38,6 +39,13 @@ Amazing grace, how sweet the sound
 - Click a line in the preview to jump to it in the source.
 - Shortcuts: `Ctrl+K` insert a chord above the cursor · `Ctrl+S` save · `Ctrl+P` print/PDF.
 - Changes auto-save.
+
+## Band members & private notes
+
+- **Picking your name:** on first visit each device asks who you are. Pick your name or add yourself; the 👤 button in the top bar switches it. Members are managed under *Settings & backup*.
+- **My notes:** each song has a **My notes** box under the editor. It's stored separately per member, and it prints under the song title on your PDF when Notes is set to Mine or Everyone's.
+- **Trust-based:** the name choice keeps notes apart; it's not a security boundary. The band password is what keeps outsiders out.
+- **Backups:** members and private notes are included in the JSON backup.
 
 ## Setlists
 

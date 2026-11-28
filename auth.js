@@ -13,7 +13,7 @@ export const authEnabled = PASSWORD.length > 0;
 const sign = (exp) => crypto.createHmac('sha256', KEY).update(String(exp)).digest('base64url');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
-function cookies(req) {
+export function cookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');

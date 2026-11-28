@@ -219,3 +219,20 @@ table.list td.actions { text-align: right; width: 1%; white-space: nowrap; }
 .items .item-note::placeholder { color: transparent; }
 .items li:hover .item-note::placeholder { color: #c4bfb3; }
 .items .item-note:focus { outline: 0; border-bottom: 1px solid var(--accent); }
+
+/* personal notes */
+.sheet .u.mn { font: italic .9em/1.3 var(--sans); white-space: pre-wrap; padding: .1em 0 .1em .5em; border-left: 2.5pt solid #5b7fc7; color: #1d3c7a; }
+.sheet .u.mn b { font-style: normal; }
+.sh-pn { margin-top: 2mm; padding: 1.5mm 2.5mm; background: #eef2fb; border-left: 2.5pt solid #5b7fc7; font-size: 9.5pt; line-height: 1.35; white-space: pre-wrap; color: #1d3c7a; }
+.hl-n { color: #2f5fb3; font-style: italic; }
+.who { color: #c9c5bb; font-size: 13px; }
+.who:hover { color: #fff; }
+.my-note { border-top: 1px solid var(--line); background: #f6f8fd; padding: 6px 10px 8px; }
+.my-note label { display: flex; justify-content: space-between; font-size: 12px; color: #2f5fb3; font-weight: 600; margin-bottom: 4px; }
+.my-note label span { font-weight: 400; color: var(--muted); }
+.my-note textarea { width: 100%; min-height: 54px; height: 70px; resize: vertical; font: 13px/1.4 var(--sans); }
+.picker-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.picker-list button { padding: 10px 16px; font-size: 15px; }
+.picker-list button.me { border-color: var(--accent); background: var(--accent-soft); }
+.members li { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.members { list-style: none; padding: 0; margin: 0; }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_SONGS } from './seed.js';
-import { handleAuth, authEnabled } from './auth.js';
+import { handleAuth, authEnabled, cookies } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3070;
@@ -55,6 +55,17 @@ db.exec(`
     notes TEXT NOT NULL DEFAULT ''
   );
   CREATE INDEX IF NOT EXISTS idx_items_setlist ON setlist_items(setlist_id, position);
+  CREATE TABLE IF NOT EXISTS members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE
+  );
+  CREATE TABLE IF NOT EXISTS member_notes (
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    body TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (member_id, song_id)
+  );
 `);
 
 const SONG_FIELDS = ['title', 'artist', 'key', 'capo', 'tempo', 'duration', 'tags', 'body', 'layout'];
@@ -115,7 +126,54 @@ route('GET', '/api/songs', () =>
     (SELECT COUNT(*) FROM setlist_items i WHERE i.song_id = songs.id) AS setlist_count
     FROM songs ORDER BY title COLLATE NOCASE`).all());
 
-route('GET', '/api/songs/:id', ({ id }) => songOut(db.prepare('SELECT * FROM songs WHERE id = ?').get(id)));
+// The member picked on this device (trust-based, set by the client in the sb_member cookie).
+function memberOf(req) {
+  const id = Number.parseInt(cookies(req).sb_member, 10);
+  return id ? db.prepare('SELECT id, name FROM members WHERE id = ?').get(id) || null : null;
+}
+
+route('GET', '/api/songs/:id', ({ id }, _, req) => {
+  const song = songOut(db.prepare('SELECT * FROM songs WHERE id = ?').get(id));
+  const me = memberOf(req);
+  if (song) song.my_note = me ? db.prepare('SELECT body FROM member_notes WHERE member_id = ? AND song_id = ?').get(me.id, id)?.body || '' : '';
+  return song;
+});
+
+route('PUT', '/api/songs/:id/mynote', ({ id }, body, req) => {
+  const me = memberOf(req);
+  if (!me) throw Object.assign(new Error('Pick your name first'), { status: 400 });
+  const text = String(body?.body || '');
+  if (text.trim()) {
+    db.prepare(`INSERT INTO member_notes (member_id, song_id, body) VALUES (?, ?, ?)
+      ON CONFLICT(member_id, song_id) DO UPDATE SET body = excluded.body, updated_at = datetime('now')`).run(me.id, id, text);
+  } else {
+    db.prepare('DELETE FROM member_notes WHERE member_id = ? AND song_id = ?').run(me.id, id);
+  }
+  return { ok: true };
+});
+
+route('GET', '/api/members', (_, __, req) => ({
+  members: db.prepare('SELECT id, name FROM members ORDER BY name COLLATE NOCASE').all(),
+  me: memberOf(req),
+}));
+
+route('POST', '/api/members', (_, body) => {
+  const name = String(body?.name || '').trim();
+  if (!name) throw Object.assign(new Error('Name is required'), { status: 400 });
+  const found = db.prepare('SELECT id, name FROM members WHERE name = ?').get(name);
+  if (found) return found;
+  const r = db.prepare('INSERT INTO members (name) VALUES (?)').run(name);
+  return { id: Number(r.lastInsertRowid), name };
+});
+
+route('PUT', '/api/members/:id', ({ id }, body) => {
+  const name = String(body?.name || '').trim();
+  if (!name) throw Object.assign(new Error('Name is required'), { status: 400 });
+  db.prepare('UPDATE members SET name = ? WHERE id = ?').run(name, id);
+  return db.prepare('SELECT id, name FROM members WHERE id = ?').get(id);
+});
+
+route('DELETE', '/api/members/:id', ({ id }) => { db.prepare('DELETE FROM members WHERE id = ?').run(id); return { ok: true }; });
 
 route('POST', '/api/songs', (_, body) => songOut(db.prepare('SELECT * FROM songs WHERE id = ?').get(insertSong(body || {}))));
 
@@ -162,18 +220,25 @@ route('GET', '/api/backup', () => ({
   songs: db.prepare('SELECT * FROM songs').all().map(songOut),
   setlists: db.prepare('SELECT * FROM setlists').all().map(setlistOut),
   setlist_items: db.prepare('SELECT * FROM setlist_items').all(),
+  members: db.prepare('SELECT * FROM members').all(),
+  member_notes: db.prepare('SELECT * FROM member_notes').all(),
 }));
 
 route('POST', '/api/restore', (_, data) => {
   if (!data || !Array.isArray(data.songs)) throw Object.assign(new Error('Not a songbook backup file'), { status: 400 });
   return tx(() => {
-    db.exec('DELETE FROM setlist_items; DELETE FROM setlists; DELETE FROM songs;');
+    db.exec('DELETE FROM member_notes; DELETE FROM members; DELETE FROM setlist_items; DELETE FROM setlists; DELETE FROM songs;');
     const s = db.prepare(`INSERT INTO songs (id, ${SONG_FIELDS.join(',')}, created_at, updated_at) VALUES (?, ${SONG_FIELDS.map(() => '?').join(',')}, ?, ?)`);
     for (const r of data.songs) s.run(r.id, ...SONG_FIELDS.map((f) => normField(f, r[f])), r.created_at || new Date().toISOString(), r.updated_at || new Date().toISOString());
     const l = db.prepare(`INSERT INTO setlists (id, ${SETLIST_FIELDS.join(',')}, created_at, updated_at) VALUES (?, ?,?,?,?,?, ?, ?)`);
     for (const r of data.setlists || []) l.run(r.id, ...SETLIST_FIELDS.map((f) => normField(f, r[f])), r.created_at || '', r.updated_at || '');
     const i = db.prepare('INSERT INTO setlist_items (id, setlist_id, position, kind, song_id, transpose, label, notes) VALUES (?,?,?,?,?,?,?,?)');
     for (const r of data.setlist_items || []) i.run(r.id, r.setlist_id, r.position, r.kind, r.song_id ?? null, r.transpose || 0, r.label || '', r.notes || '');
+    // Older backups have no members/notes: those tables simply stay empty.
+    const m = db.prepare('INSERT INTO members (id, name) VALUES (?, ?)');
+    for (const r of data.members || []) m.run(r.id, r.name);
+    const n = db.prepare('INSERT INTO member_notes (member_id, song_id, body, updated_at) VALUES (?, ?, ?, ?)');
+    for (const r of data.member_notes || []) n.run(r.member_id, r.song_id, r.body || '', r.updated_at || '');
     return { ok: true, songs: data.songs.length };
   });
 });
@@ -203,7 +268,7 @@ const server = http.createServer(async (req, res) => {
         const m = r.method === req.method && url.pathname.match(r.re);
         if (!m) continue;
         const body = ['POST', 'PUT'].includes(req.method) ? await readBody(req) : undefined;
-        const out = r.handler(m.groups || {}, body);
+        const out = r.handler(m.groups || {}, body, req);
         return out == null ? send(res, 404, { error: 'Not found' }) : send(res, 200, out);
       }
       return send(res, 404, { error: 'Not found' });
