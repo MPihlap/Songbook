@@ -26,6 +26,7 @@ Amazing grace, how sweet the sound
 - `Intro: | G  D/F# | Em  C | x2`: chord-only lines.
 - `{c: Band drops out}`: a comment/cue.
 - `==Sha la la==` harmony/backing vocal (green), `++CHANGE ON THE HIT++` cue for the band (yellow), `~~skip~~` not sung (struck through). The markers take no space when printed, so chords stay aligned. The editor has Harmony / Cue / Strike buttons for the selection.
+- `==@Meelis Sha la la==` is a highlight that belongs to Meelis. Like personal cues, it follows the **Notes** switch: you see your own highlights; *Everyone's* shows all of them. The Harmony / Cue / Strike buttons add your name automatically. Highlights without a name are shown to everyone. `node tools/own-highlights.mjs <Name> [server-url]` gives every highlight without an owner to one member.
 - `{Meelis: bass enters with the riff}` is a band member's own cue. Each person sees only their own cues; the **Notes** switch (Mine / Everyone's / None) changes that, on screen and in print. The editor's **+ My cue** button adds one.
 - Lines wider than the column wrap automatically, and the chords move with their words.
 - UG's raw `[ch]…[/ch]` / `[tab]` markup is stripped on paste.
@@ -39,6 +40,28 @@ Amazing grace, how sweet the sound
 - Click a line in the preview to jump to it in the source.
 - Shortcuts: `Ctrl+K` insert a chord above the cursor · `Ctrl+S` save · `Ctrl+P` print/PDF.
 - Changes auto-save.
+
+## Tablets
+
+The layout adapts to the screen:
+
+**Song editor**
+- Wide screens show source and preview side by side.
+- Below 1100px (tablets in portrait), *Edit* and *Preview* become tabs. Tapping a line in the preview jumps to it in the editor.
+- Capo, BPM, length and tags sit under *Details*.
+
+**Setlists**
+- Three columns on wide screens.
+- On tablets in landscape, the song list and the setlist sit side by side, with *Preview* as a tab.
+- In portrait, *Add songs*, *Setlist* and *Preview* are tabs.
+- Drag songs by the ⋮⋮ handle to reorder them. This works with a finger, a mouse or a pen.
+
+**On touchscreens**
+- Buttons are larger, and fields use 16px text so iPad Safari doesn't zoom in when you tap them.
+- Opening a song doesn't pop up the keyboard.
+- The app shrinks to stay above the on-screen keyboard.
+
+**Home Screen:** in Safari, *Share → Add to Home Screen* opens Songbook full-screen like an app.
 
 ## Band members & private notes
 

@@ -130,30 +130,43 @@ function countAccidentals(body = '') {
 // ---------- sheet source format ----------
 
 // ---------- highlight marks: ==harmony== ++cue++ ~~not sung~~ (zero-width for alignment) ----------
+// An owner can follow the opening marker: ==@Meelis Sha la la== belongs to Meelis (shown per the Notes view).
 const MARK_RE = /==|\+\+|~~/g;
 const MARK_TYPES = { '==': 'hl', '++': 'cue', '~~': 'del' };
 export const MARK_TOKENS = MARK_TYPES;
+export const MARK_OWNER_RE = /^@([^\s=+~@]+) ?/;
 
-function toggleMark(open, marks, type, pos) {
-  if (open[type] != null) {
-    if (pos > open[type]) marks.push({ s: open[type], e: pos, type });
+/** Opening/closing a mark at plain-text position `pos`. `open[type]` = { pos, owner } while open. */
+function toggleMark(open, marks, type, pos, owner = null) {
+  if (open[type]) {
+    if (pos > open[type].pos) marks.push({ s: open[type].pos, e: pos, type, owner: open[type].owner });
     open[type] = null;
-  } else open[type] = pos;
+  } else open[type] = { pos, owner };
 }
 function closeMarks(open, marks, pos) {
-  for (const t of Object.keys(open)) if (open[t] != null && pos > open[t]) marks.push({ s: open[t], e: pos, type: t });
+  for (const t of Object.keys(open)) if (open[t] && pos > open[t].pos) marks.push({ s: open[t].pos, e: pos, type: t, owner: open[t].owner });
+}
+/** After an opening marker at raw index `at`: an `@Owner ` tag? -> { owner, len } */
+function readOwner(line, at, isOpening) {
+  if (!isOpening) return { owner: null, len: 0 };
+  const m = line.slice(at).match(MARK_OWNER_RE);
+  return m ? { owner: m[1], len: m[0].length } : { owner: null, len: 0 };
 }
 
-/** Remove mark tokens. Returns plain text, marks [{s,e,type}] in plain columns, and map plain->raw index. */
+/** Remove mark tokens. Returns plain text, marks [{s,e,type,owner}] in plain columns, and map plain->raw index. */
 export function stripMarks(line) {
   let text = '';
   const marks = [], open = {}, map = [];
   let last = 0;
   for (const m of line.matchAll(MARK_RE)) {
+    if (m.index < last) continue;
     for (let k = last; k < m.index; k++) map.push(k);
     text += line.slice(last, m.index);
     last = m.index + 2;
-    toggleMark(open, marks, MARK_TYPES[m[0]], text.length);
+    const type = MARK_TYPES[m[0]];
+    const { owner, len } = readOwner(line, last, !open[type]);
+    last += len;
+    toggleMark(open, marks, type, text.length, owner);
   }
   for (let k = last; k < line.length; k++) map.push(k);
   text += line.slice(last);
@@ -161,12 +174,11 @@ export function stripMarks(line) {
   return { text, marks, map };
 }
 
-/** If marks cover every non-space char of `text`, return that mark type (whole-line highlight). */
+/** If one mark covers every non-space char of `text`, return it (whole-line highlight). */
 function wholeLineMark(text, marks) {
   if (!marks.length) return null;
   const first = text.search(/\S/), lastCh = text.trimEnd().length;
-  const m = marks.find((k) => k.s <= first && k.e >= lastCh);
-  return m ? m.type : null;
+  return marks.find((k) => k.s <= first && k.e >= lastCh) || null;
 }
 
 export const HEADER_RE = /^\s*\[([^[\]]+)\]\s*$/;
@@ -190,7 +202,7 @@ export function memberNote(line) {
   return { who, text: d[2] };
 }
 
-const foldName = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+const foldName = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 /** Does a note tag ("Meelis") belong to a member name ("Meelis" or "Meelis Pihlap")? */
 export function noteIsFor(tag, memberName) {
   const t = foldName(tag), m = foldName(memberName);
@@ -204,8 +216,8 @@ export function cleanSource(text) {
     .replace(/\r\n?/g, '\n')
     .replace(/\[\/?(?:ch|tab)\]/g, '')
     .replace(/\t/g, '    ')
-    .replace(/ /g, ' ')
-    .replace(/[​-‍﻿]/g, '');
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u200b-\u200d\ufeff]/g, '');
 }
 
 const BARE_LABEL_RE = /^(intro|outro|verse|pre[- ]?chorus|chorus|bridge|solo|interlude|instrumental|refrain|hook|coda|ending|link|riff|middle 8)(\s*\d+)?(\s*\(?x\d+\)?)?$/i;
@@ -245,7 +257,13 @@ export function splitInline(line) {
   for (const m of line.matchAll(/\[([^[\]\s]+)\]|==|\+\+|~~/g)) {
     lyric += line.slice(last, m.index);
     last = m.index + m[0].length;
-    if (m[1] === undefined) { toggleMark(open, marks, MARK_TYPES[m[0]], lyric.length); continue; }
+    if (m[1] === undefined) {
+      const type = MARK_TYPES[m[0]];
+      const { owner, len } = readOwner(line, last, !open[type]);
+      last += len;
+      toggleMark(open, marks, type, lyric.length, owner);
+      continue;
+    }
     if (!isChord(m[1])) { lyric += m[0]; continue; }
     const prev = toks[toks.length - 1];
     const minCol = prev ? prev.col + prev.text.length + 1 : 0;
@@ -273,7 +291,7 @@ export function parseSong(body, { transpose = 0, flats = false } = {}) {
   const trM = (text, marks) => {
     const out = tr(text);
     const whole = wholeLineMark(text, marks);
-    return { chords: out, chordMarks: whole ? [{ s: 0, e: out.length, type: whole }] : marks };
+    return { chords: out, chordMarks: whole ? [{ s: 0, e: out.length, type: whole.type, owner: whole.owner }] : marks };
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -343,9 +361,9 @@ export function transposeSource(body, n, flats) {
       const whole = wholeLineMark(text, marks);
       const out = transposeChordLine(text, n, flats);
       if (!whole) return out;
-      const tok = Object.keys(MARK_TYPES).find((k) => MARK_TYPES[k] === whole);
+      const tok = Object.keys(MARK_TYPES).find((k) => MARK_TYPES[k] === whole.type);
       const lead = out.match(/^\s*/)[0];
-      return `${lead}${tok}${out.trimStart()}${tok}`;
+      return `${lead}${tok}${whole.owner ? `@${whole.owner} ` : ''}${out.trimStart()}${tok}`;
     }
     return line;
   }).join('\n');

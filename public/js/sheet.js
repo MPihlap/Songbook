@@ -226,8 +226,15 @@ export function layoutSong(song, { settings, transpose = 0, badge = null, layout
   const { key, flats } = targetKey(song.key, song.body, transpose);
   const keepNote = (u) => u.kind !== 'mnote'
     || (u.text.trim() && (notes.mode === 'all' || (notes.mode === 'mine' && noteIsFor(u.who, notes.me))));
+  // highlights with an owner (==@Meelis …==) follow the same rule as personal cues
+  const showMark = (m) => !m.owner || notes.mode === 'all' || (notes.mode === 'mine' && noteIsFor(m.owner, notes.me));
+  const ownMarks = (u) => {
+    const v = { ...u };
+    for (const k of ['marks', 'lyricMarks', 'chordMarks']) if (v[k]) v[k] = v[k].filter(showMark);
+    return v;
+  };
   const sections = parseSong(song.body || '', { transpose, flats }).sections
-    .map((sec) => ({ ...sec, units: sec.units.filter(keepNote) }))
+    .map((sec) => ({ ...sec, units: sec.units.filter(keepNote).map(ownMarks) }))
     .filter((sec) => sec.units.length || sec.label);
   const privateNote = notes.mode !== 'none' && notes.me && String(song.my_note || '').trim()
     ? { who: notes.me, text: song.my_note.trim() } : null;

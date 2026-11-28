@@ -12,8 +12,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { font: 14px/1.4 var(--sans); color: var(--fg); background: var(--bg); }
-#app { display: flex; flex-direction: column; height: 100vh; }
+#app { display: flex; flex-direction: column; height: 100vh; height: var(--app-h, 100dvh); }
 #view { flex: 1; min-height: 0; overflow: auto; }
 
 button, select, input, textarea { font: inherit; color: inherit; }
@@ -85,7 +86,7 @@ table.list td.actions { text-align: right; width: 1%; white-space: nowrap; }
 .tools .grp { display: inline-flex; align-items: center; gap: 4px; padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--line); }
 .tools .grp:last-of-type { border-right: 0; }
 .tools .val { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
-.splitter { background: var(--line); cursor: col-resize; }
+.splitter { background: var(--line); cursor: col-resize; touch-action: none; }
 .splitter:hover, .splitter.drag { background: var(--accent); }
 .warn { color: #a01c1c; font-size: 12px; }
 
@@ -132,7 +133,7 @@ table.list td.actions { text-align: right; width: 1%; white-space: nowrap; }
 .items li.dragging { opacity: .4; }
 .items li.drop-before { box-shadow: 0 -3px 0 var(--accent); }
 .items li.drop-after { box-shadow: 0 3px 0 var(--accent); }
-.items .grip { cursor: grab; color: #aaa; user-select: none; font-size: 16px; }
+.items .grip { cursor: grab; color: #aaa; user-select: none; font-size: 16px; touch-action: none; padding: 2px 4px; }
 .items .num { width: 22px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .items .t { flex: 1; min-width: 0; }
 .items .t a { color: inherit; text-decoration: none; font-weight: 600; }
@@ -236,3 +237,81 @@ table.list td.actions { text-align: right; width: 1%; white-space: nowrap; }
 .picker-list button.me { border-color: var(--accent); background: var(--accent-soft); }
 .members li { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .members { list-style: none; padding: 0; margin: 0; }
+
+/* ================= TABLET / TOUCH ================= */
+.tabbar { display: none; gap: 4px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tabbar button { flex: 1; max-width: 220px; border-radius: 8px; }
+.tabbar button.on { background: #23211d; border-color: #23211d; color: #fff; }
+.more-btn { display: none; }
+.meta-more { display: contents; }
+.code textarea { -webkit-appearance: none; appearance: none; }
+.lbl-short { display: none; }
+
+/* Song editor: Edit / Preview tabs below 1100px (tablet portrait) */
+@media (max-width: 1099px) {
+  .song-ed .tabbar { display: flex; }
+  .song-ed .split { grid-template-columns: minmax(0, 1fr); }
+  .song-ed .splitter { display: none; }
+  .song-ed.tab-edit .pane-prev, .song-ed.tab-preview .pane-edit { display: none; }
+  .song-ed .more-btn { display: inline-flex; }
+  .song-ed .meta-more { display: none; }
+  .song-ed.show-more .meta-more { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .song-ed .meta .title-in { flex: 1; min-width: 160px; }
+}
+
+/* Setlist: library + setlist side by side, preview as a tab (tablet landscape) */
+@media (max-width: 1279px) {
+  .sl .tabbar { display: flex; }
+  .sl .tabbar .only-narrow { display: none; }
+  .sl .sl-grid { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }
+  .sl .pane.prev { display: none; }
+  .sl.view-prev .sl-grid { grid-template-columns: minmax(0, 1fr); }
+  .sl.view-prev .pane.lib, .sl.view-prev .pane.items-pane { display: none; }
+  .sl.view-prev .pane.prev { display: flex; }
+  .sl .sl-grid > .pane.items-pane { border-right: 0; }
+}
+/* Setlist: one pane at a time (tablet portrait / phones) */
+@media (max-width: 899px) {
+  .sl .tabbar .only-narrow { display: inline-flex; justify-content: center; }
+  .sl .sl-grid { grid-template-columns: minmax(0, 1fr); }
+  .sl.view-list .pane.lib, .sl.view-lib .pane.items-pane { display: none; }
+  .sl .sl-grid > .pane { border-right: 0; }
+  .sl .meta #venue { width: 140px !important; }
+}
+
+/* Lists on narrow screens */
+@media (max-width: 899px) {
+  .pad { padding: 16px 14px; }
+  .bar input[type=search] { flex: 1; width: auto; min-width: 0; }
+  table.list th:nth-child(6), table.list td:nth-child(6) { display: none; }
+}
+@media (max-width: 699px) {
+  table.list th:nth-child(4), table.list td:nth-child(4), table.list th:nth-child(5), table.list td:nth-child(5) { display: none; }
+  .lbl-long { display: none; }
+  .lbl-short { display: inline; }
+  .top { gap: 10px; }
+}
+
+/* Touch screens: bigger targets, 16px inputs (stops iOS zooming in on focus) */
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]):not([type=radio]) { min-height: 40px; font-size: 16px; }
+  button.icon { min-width: 40px; }
+  input[type=checkbox] { width: 22px; height: 22px; }
+  .code pre, .code textarea { font-size: 16px; }
+  .my-note textarea, .sl-notes, .modal textarea { font-size: 16px; }
+  .tools { gap: 8px; padding: 8px 10px; }
+  .items li { padding: 8px 8px; gap: 10px; }
+  .items .grip { font-size: 24px; padding: 6px 10px; margin: -6px 0; }
+  .items li input.item-note { min-height: 0; font-size: 16px; padding: 2px 0; }
+  .items .item-note::placeholder { color: #c4bfb3; }
+  .lib-item { padding: 11px 8px; }
+  table.list th, table.list td { padding: 13px 12px; }
+  .top { height: 54px; }
+  .top nav a { padding: 10px 14px; }
+  .splitter { width: 14px; }
+  .song-ed .split { grid-template-columns: var(--split, 50%) 14px 1fr; }
+  .modal .row > label:first-child { width: 120px; }
+}
+@media (pointer: coarse) and (max-width: 1099px) {
+  .song-ed .split { grid-template-columns: minmax(0, 1fr); }
+}

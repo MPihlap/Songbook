@@ -5,17 +5,17 @@ from convert_lib import is_chord_line, align_over, align_alone, CHORD
 
 L = json.load(open('lines.json', encoding='utf8'))
 RTF = json.load(open('rtf.json', encoding='utf8'))
-ZW = '​﻿‌‍'
+ZW = '\u200b\ufeff\u200c\u200d'
 
 def norm_ws(s):
-    return re.sub(r'\s+', ' ', ''.join(c for c in s if c not in ZW).replace(' ', ' ')).strip()
+    return re.sub(r'\s+', ' ', ''.join(c for c in s if c not in ZW).replace('\u00a0', ' ')).strip()
 
 PARAS = '\n' + '\n'.join(norm_ws(x) for p in RTF for x in p['text'].split('\n')) + '\n'
 
 for l in L:
     l['chars'] = [c for c in l['chars'] if c[0] not in ZW]
     for c in l['chars']:
-        if c[0] in ' \t': c[0] = ' '
+        if c[0] in '\u00a0\t': c[0] = ' '
     l['text'] = ''.join(c[0] for c in l['chars'])
 
 SETLIST_PAGES = {67, 84, 106}

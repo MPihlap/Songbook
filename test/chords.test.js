@@ -64,15 +64,37 @@ test('UG raw markup stripped', () => {
 test('highlight marks are zero-width', () => {
   const r = stripMarks('Hey ==sha la la== ++NB++');
   assert.equal(r.text, 'Hey sha la la NB');
-  assert.deepEqual(r.marks, [{ s: 4, e: 13, type: 'hl' }, { s: 14, e: 16, type: 'cue' }]);
+  assert.deepEqual(r.marks, [{ s: 4, e: 13, type: 'hl', owner: null }, { s: 14, e: 16, type: 'cue', owner: null }]);
   const { sections } = parseSong('G       C\n==Sha la la la==\n++D   A++');
   const [pair, ch] = sections[0].units;
   assert.equal(pair.lyric, 'Sha la la la');
-  assert.deepEqual(pair.lyricMarks, [{ s: 0, e: 12, type: 'hl' }]);
+  assert.deepEqual(pair.lyricMarks, [{ s: 0, e: 12, type: 'hl', owner: null }]);
   assert.equal(ch.kind, 'chords');
-  assert.deepEqual(ch.chordMarks, [{ s: 0, e: 5, type: 'cue' }]);
+  assert.deepEqual(ch.chordMarks, [{ s: 0, e: 5, type: 'cue', owner: null }]);
   assert.equal(transposeSource('++D   A++', 2, false), '++E   B++');
-  assert.deepEqual(splitInline('[G]==Hey== you'), { chords: 'G', lyric: 'Hey you', marks: [{ s: 0, e: 3, type: 'hl' }] });
+  assert.deepEqual(splitInline('[G]==Hey== you'), { chords: 'G', lyric: 'Hey you', marks: [{ s: 0, e: 3, type: 'hl', owner: null }] });
+});
+
+test('highlight marks with an owner', () => {
+  const r = stripMarks('Hey ==@Meelis sha la la== ++@Andoni NB++ ~~gone~~');
+  assert.equal(r.text, 'Hey sha la la NB gone');
+  assert.deepEqual(r.marks, [
+    { s: 4, e: 13, type: 'hl', owner: 'Meelis' },
+    { s: 14, e: 16, type: 'cue', owner: 'Andoni' },
+    { s: 17, e: 21, type: 'del', owner: null },
+  ]);
+  // the owner tag is zero-width: chords above stay aligned with the plain lyric
+  const { sections } = parseSong('G   C\n==@Meelis Sha la==\n++@Meelis D   A++');
+  const [pair, ch] = sections[0].units;
+  assert.equal(pair.lyric, 'Sha la');
+  assert.deepEqual(pair.lyricMarks, [{ s: 0, e: 6, type: 'hl', owner: 'Meelis' }]);
+  assert.equal(ch.chords, 'D   A');
+  assert.deepEqual(ch.chordMarks, [{ s: 0, e: 5, type: 'cue', owner: 'Meelis' }]);
+  // transposing keeps the owner on whole-line chord highlights
+  assert.equal(transposeSource('++@Meelis D   A++', 2, false), '++@Meelis E   B++');
+  assert.deepEqual(splitInline('[G]==@Meelis Hey== you').marks, [{ s: 0, e: 3, type: 'hl', owner: 'Meelis' }]);
+  // "@" in normal lyrics is untouched; only directly after an opening marker is it an owner
+  assert.equal(stripMarks('mail me @ home').text, 'mail me @ home');
 });
 
 test('header with note or chords', () => {

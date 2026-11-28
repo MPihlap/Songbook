@@ -1,5 +1,5 @@
 import {
-  isChordLine, classify, headerLabel, hasInlineChords, DIRECTIVE_RE, cleanSource, stripMarks, memberNote,
+  isChordLine, classify, headerLabel, hasInlineChords, DIRECTIVE_RE, cleanSource, stripMarks, memberNote, MARK_OWNER_RE,
   targetKey, transposeSource, transposeChord, insertChordAt,
 } from './chords.js';
 import {
@@ -60,6 +60,16 @@ applySettings();
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const view = $('#view');
+// Touch devices: no autofocus (it pops up the on-screen keyboard), bigger targets via CSS.
+const FINE_POINTER = matchMedia('(pointer: fine)').matches;
+// Keep the app above the on-screen keyboard: size it to the visible viewport.
+{
+  const vv = window.visualViewport;
+  const setH = () => document.documentElement.style.setProperty('--app-h', `${Math.round(vv ? vv.height : innerHeight)}px`);
+  setH();
+  vv?.addEventListener('resize', setH);
+  addEventListener('resize', setH);
+}
 const debounce = (fn, ms) => { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); fn(...a); }; d.cancel = () => clearTimeout(t); return d; };
 
 function toast(msg) {
@@ -120,7 +130,7 @@ function printHtml(html, title) {
 function fitPreview(previewEl, zoomMode) {
   const pages = $('.pages', previewEl);
   const page = $('.page', pages);
-  if (!page) return;
+  if (!page || !previewEl.clientWidth) return; // hidden (tab layout): fit again when shown
   const z = zoomMode === 'fit' ? Math.min(1.6, (previewEl.clientWidth - 40) / page.offsetWidth) : Number(zoomMode);
   pages.style.zoom = z;
 }
@@ -213,7 +223,7 @@ window.addEventListener('hashchange', route);
 async function viewSongs() {
   view.innerHTML = `<div class="pad">
     <div class="bar"><h1>Songs</h1>
-      <input type="search" id="q" placeholder="Search title, artist, key, tag…" autofocus>
+      <input type="search" id="q" placeholder="Search title, artist, key, tag…">
       <div class="spacer"></div>
       <button id="import">Paste a sheet…</button>
       <button class="primary" id="new">New song</button>
@@ -222,6 +232,7 @@ async function viewSongs() {
   const songs = await api.songs();
   let sort = JSON.parse(localStorage.getItem('songbook.sort') || '["title",1]');
   const q = $('#q');
+  if (FINE_POINTER) q.focus();
   q.value = sessionStorage.getItem('songbook.q') || '';
 
   const render = () => {
@@ -339,21 +350,25 @@ async function viewEditor(id) {
   song.layout = { fontSize: settings.fontSize, columns: settings.columns, fit: false, ...song.layout };
   const zoom = localStorage.getItem('songbook.zoom') || 'fit';
 
-  view.innerHTML = `<div class="ed">
+  view.innerHTML = `<div class="ed song-ed tab-edit">
     <div class="meta">
       <a class="back" href="#/songs" title="Back to songs">←</a>
       <input class="title-in" data-f="title" placeholder="Title">
       <input data-f="artist" placeholder="Artist" style="width:180px">
       <label class="inline">Key <input class="xs" data-f="key" placeholder="key"></label>
-      <label class="inline">Capo <input class="xs" data-f="capo" type="number" min="0" max="12"></label>
-      <label class="inline">BPM <input class="xs" data-f="tempo"></label>
-      <label class="inline">Length <input class="xs" data-f="duration" placeholder="m:ss"></label>
-      <input data-f="tags" placeholder="tags, comma separated" style="width:170px">
+      <button class="ghost more-btn" id="more" title="Capo, tempo, length, tags">Details ▾</button>
+      <span class="meta-more">
+        <label class="inline">Capo <input class="xs" data-f="capo" type="number" min="0" max="12"></label>
+        <label class="inline">BPM <input class="xs" data-f="tempo"></label>
+        <label class="inline">Length <input class="xs" data-f="duration" placeholder="m:ss"></label>
+        <input data-f="tags" placeholder="tags, comma separated" style="width:170px">
+      </span>
       <div class="spacer"></div>
       <span class="save-state" id="state">Saved</span>
     </div>
+    <div class="tabbar" id="tabs"><button data-tab="edit" class="on">Edit</button><button data-tab="preview">Preview</button></div>
     <div class="split" id="split">
-      <section class="pane">
+      <section class="pane pane-edit">
         <div class="tools">
           <span class="grp">Transpose <button class="icon" data-tr="-1" title="Down a semitone">−</button><button class="icon" data-tr="1" title="Up a semitone">+</button></span>
           <span class="grp"><button id="ins" title="Put a chord above the cursor (Ctrl+K)">Insert chord</button></span>
@@ -370,13 +385,13 @@ async function viewEditor(id) {
           <textarea id="mynote" placeholder="e.g. capo 2 · octave up in the bridge · watch for the ending cue"></textarea></div>
       </section>
       <div class="splitter" id="splitter"></div>
-      <section class="pane">
+      <section class="pane pane-prev">
         <div class="tools">
           <span class="grp">Size <button class="icon" data-fs="-0.5">A−</button><span class="val" id="fs"></span><button class="icon" data-fs="0.5">A+</button></span>
           <span class="grp">Columns <select id="cols"><option>1</option><option>2</option><option>3</option></select></span>
           <span class="grp"><label class="inline" title="Shrink the text until the song fits on one page"><input type="checkbox" id="fit"> Fit to 1 page</label></span>
           <span class="grp">${zoomSelect('zoom', zoom)}</span>
-          <span class="grp">${notesSelect('notes')}</span>
+          <span class="grp">${notesSelect('notes-view')}</span>
           <span class="muted" id="pinfo"></span>
           <div class="spacer"></div>
           <button class="primary" id="print" title="Ctrl+P">Print / PDF</button>
@@ -495,7 +510,9 @@ async function viewEditor(id) {
     ta.focus();
     ta.setSelectionRange(a, z);
     const already = sel.startsWith(tok) && sel.endsWith(tok) && sel.length >= 4;
-    document.execCommand('insertText', false, already ? sel.slice(2, -2) : tok + sel + tok);
+    // new highlights belong to whoever is picked on this device (==@Meelis …==); toggling off removes the tag too
+    const owner = me ? `@${me.name.split(/\s+/)[0]} ` : '';
+    document.execCommand('insertText', false, already ? sel.slice(2, -2).replace(MARK_OWNER_RE, '') : tok + owner + sel + tok);
   }));
   $('#help').onclick = helpModal;
 
@@ -512,7 +529,7 @@ async function viewEditor(id) {
     catch (e) { noteDirty = true; $('#mn-state').textContent = `not saved: ${e.message}`; }
   }, 600);
   myNote.addEventListener('input', () => { song.my_note = myNote.value; noteDirty = true; $('#mn-state').textContent = 'unsaved…'; saveNote(); renderSoon(); });
-  $('#notes').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
+  $('#notes-view').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
   $('#cue').onclick = () => {
     if (!me) { pickMember(); return; }
     const tag = me.name.split(/\s+/)[0];
@@ -532,10 +549,24 @@ async function viewEditor(id) {
   $('#fit').onchange = (e) => { song.layout.fit = e.target.checked; changed(); renderPreview(); };
   $('#zoom').onchange = (e) => { localStorage.setItem('songbook.zoom', e.target.value); fitPreview(preview, e.target.value); };
 
+  // tablet layout: Edit / Preview tabs (CSS shows them below 1100px wide)
+  const edRoot = $('.song-ed');
+  const tabsShown = () => getComputedStyle($('#tabs')).display !== 'none';
+  const setTab = (t) => {
+    edRoot.classList.toggle('tab-edit', t === 'edit');
+    edRoot.classList.toggle('tab-preview', t === 'preview');
+    $$('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+    if (t === 'preview') renderPreview();
+    else { paintHighlight(); }
+  };
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
+  $('#more').onclick = () => edRoot.classList.toggle('show-more');
+
   // click in preview -> jump to the source line
   $('#pages').addEventListener('click', (e) => {
     const u = e.target.closest('[data-line]');
     if (!u) return;
+    if (tabsShown()) setTab('edit');
     const line = Number(u.dataset.line);
     const lines = ta.value.split('\n');
     const start = lines.slice(0, line).reduce((a, l) => a + l.length + 1, 0);
@@ -587,7 +618,7 @@ async function viewEditor(id) {
 
   await document.fonts.ready;
   renderPreview();
-  ta.focus();
+  if (FINE_POINTER) ta.focus();
   ta.setSelectionRange(0, 0);
   ta.scrollTop = 0; hl.scrollTop = 0;
 }
@@ -611,7 +642,9 @@ Amazing grace, how sweet the sound</pre>
 <pre>==Sha la la la==         harmony / backing vocal (green)
 ++CHANGE ON THE HIT++    cue for the band (yellow)
 ~~skip this line~~       not sung (struck through)</pre>
-    <p class="muted">Markers take no space when printed, so chords stay aligned (in the editor they push the text 2 characters right). Select text and use the Harmony / Cue / Strike buttons.</p>
+    <p class="muted">Markers take no space when printed, so chords stay aligned (in the editor they push the text a few characters right). Select text and use the Harmony / Cue / Strike buttons.</p>
+<pre>==@Meelis Sha la la==    Meelis’s own highlight</pre>
+    <p class="muted">A name after the opening marker makes the highlight personal: it follows the <b>Notes</b> switch like personal cues. The buttons add your name automatically when you’ve picked who you are.</p>
     <h3>Long lines</h3>
     <p>Lines wider than the column wrap automatically, together with their chords. Wrapped lines are underlined in the editor.</p>
     <h3>Personal notes</h3>
@@ -706,7 +739,7 @@ async function viewSetlist(id) {
   sl.options = { cover: true, songs: true, ...sl.options };
   const zoom = localStorage.getItem('songbook.zoom.sl') || 'fit';
 
-  view.innerHTML = `<div class="ed">
+  view.innerHTML = `<div class="ed sl view-list">
     <div class="meta">
       <a class="back" href="#/setlists" title="Back to setlists">←</a>
       <input class="title-in" id="name" placeholder="Setlist name">
@@ -715,23 +748,24 @@ async function viewSetlist(id) {
       <div class="spacer"></div>
       <span class="save-state" id="state">Saved</span>
     </div>
+    <div class="tabbar" id="sl-tabs"><button data-view="lib" class="only-narrow">Add songs</button><button data-view="list" class="on">Setlist</button><button data-view="prev">Preview</button></div>
     <div class="sl-grid">
-      <section class="pane">
+      <section class="pane lib">
         <div class="tools"><input type="search" id="lq" placeholder="Find songs to add…" style="flex:1"></div>
         <ul class="lib-list" id="lib"></ul>
       </section>
-      <section class="pane">
+      <section class="pane items-pane">
         <div class="tools"><b id="count"></b><span class="muted" id="total"></span><div class="spacer"></div>
           <button id="add-break" title="Insert a set break / heading">+ Break</button></div>
         <ol class="items" id="items"></ol>
         <textarea class="sl-notes" id="notes" placeholder="Notes (not printed)"></textarea>
       </section>
-      <section class="pane">
+      <section class="pane prev">
         <div class="tools">
           <span class="grp"><label class="inline"><input type="checkbox" id="o-cover"> Set list page</label></span>
           <span class="grp"><label class="inline"><input type="checkbox" id="o-songs"> Song sheets</label></span>
           <span class="grp">${zoomSelect('zoom', zoom)}</span>
-          <span class="grp">${notesSelect('notes')}</span>
+          <span class="grp">${notesSelect('notes-view')}</span>
           <span class="muted" id="pinfo"></span>
           <div class="spacer"></div>
           <button class="primary" id="print">Print / PDF</button>
@@ -780,14 +814,14 @@ async function viewSetlist(id) {
     let n = 0, secs = 0, setSecs = 0;
     const html = sl.items.map((it, idx) => {
       if (it.kind === 'break') {
-        return `<li class="brk" draggable="true" data-idx="${idx}"><span class="grip">⋮⋮</span>
+        return `<li class="brk" data-idx="${idx}"><span class="grip">⋮⋮</span>
           <input value="${esc(it.label)}" data-label="${idx}" placeholder="Set break"><button class="icon danger" data-rm="${idx}">✕</button></li>`;
       }
       const s = libById.get(it.song_id) || it;
       n++;
       const d = parseDuration(s.duration); secs += d; setSecs += d;
       const key = s.key ? targetKey(s.key, '', it.transpose).key : '';
-      return `<li draggable="true" data-idx="${idx}"><span class="grip">⋮⋮</span><span class="num">${n}</span>
+      return `<li data-idx="${idx}"><span class="grip">⋮⋮</span><span class="num">${n}</span>
         <span class="t"><a href="#/song/${it.song_id}">${esc(s.title)}</a><small>${esc(s.artist || '')}</small>
           <input class="item-note" data-note="${idx}" value="${esc(it.notes || '')}" placeholder="+ note (version, who sings…)"></span>
         <span class="key"><button class="icon" data-tp="${idx}" data-d="-1" title="Transpose down for this gig">−</button>
@@ -806,6 +840,7 @@ async function viewSetlist(id) {
     const s = libById.get(sid);
     sl.items.push({ kind: 'song', song_id: sid, transpose: 0, label: '', notes: '', title: s.title, artist: s.artist, key: s.key, duration: s.duration });
     changed();
+    toast(`Added “${s.title}”`);
     const items = $('#items');
     items.scrollTop = items.scrollHeight;
   };
@@ -842,43 +877,59 @@ async function viewSetlist(id) {
     if (n) { sl.items[Number(n.dataset.note)].notes = n.value; changed(); }
   });
 
-  // drag & drop reorder
-  let dragIdx = null;
-  items.addEventListener('dragstart', (e) => {
-    const li = e.target.closest('li[data-idx]');
-    if (!li) return;
-    dragIdx = Number(li.dataset.idx);
-    li.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
-  });
+  // reorder by dragging the ⋮⋮ handle (pointer events: works with mouse, finger and pen)
   const clearMarks = () => $$('li', items).forEach((l) => l.classList.remove('drop-before', 'drop-after', 'dragging'));
-  items.addEventListener('dragover', (e) => {
-    const li = e.target.closest('li[data-idx]');
-    if (dragIdx == null || !li) return;
+  items.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('.grip');
+    const li = grip?.closest('li[data-idx]');
+    if (!li || e.button > 0) return;
     e.preventDefault();
-    const after = e.clientY > li.getBoundingClientRect().top + li.offsetHeight / 2;
-    $$('li', items).forEach((l) => l.classList.remove('drop-before', 'drop-after'));
-    li.classList.add(after ? 'drop-after' : 'drop-before');
+    const from = Number(li.dataset.idx);
+    let pos = from;
+    li.classList.add('dragging');
+    grip.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const box = items.getBoundingClientRect();
+      if (ev.clientY < box.top + 36) items.scrollTop -= 12;
+      else if (ev.clientY > box.bottom - 36) items.scrollTop += 12;
+      const lis = $$('li[data-idx]', items);
+      pos = lis.filter((l) => { const r = l.getBoundingClientRect(); return r.top + r.height / 2 < ev.clientY; }).length;
+      lis.forEach((l) => l.classList.remove('drop-before', 'drop-after'));
+      if (pos === from || pos === from + 1) return;
+      if (pos < lis.length) lis[pos].classList.add('drop-before');
+      else lis[lis.length - 1].classList.add('drop-after');
+    };
+    const end = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', end);
+      grip.removeEventListener('pointercancel', end);
+      clearMarks();
+      if (pos === from || pos === from + 1) return;
+      const [moved] = sl.items.splice(from, 1);
+      sl.items.splice(pos > from ? pos - 1 : pos, 0, moved);
+      changed();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
   });
-  items.addEventListener('drop', (e) => {
-    const li = e.target.closest('li[data-idx]');
-    if (dragIdx == null || !li) return;
-    e.preventDefault();
-    let to = Number(li.dataset.idx) + (li.classList.contains('drop-after') ? 1 : 0);
-    const [moved] = sl.items.splice(dragIdx, 1);
-    if (to > dragIdx) to--;
-    sl.items.splice(to, 0, moved);
-    dragIdx = null;
-    changed();
+
+  // tablet layout: Add songs / Setlist / Preview tabs (CSS decides which are visible)
+  const slRoot = $('.sl');
+  $('#sl-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b) return;
+    for (const v of ['lib', 'list', 'prev']) slRoot.classList.toggle(`view-${v}`, v === b.dataset.view);
+    $$('#sl-tabs [data-view]').forEach((x) => x.classList.toggle('on', x === b));
+    if (b.dataset.view === 'prev') renderPreview.flush();
   });
-  items.addEventListener('dragend', () => { dragIdx = null; clearMarks(); });
 
   for (const [sel, key] of [['#name', 'name'], ['#date', 'date'], ['#venue', 'venue'], ['#notes', 'notes']]) {
     $(sel).addEventListener('input', (e) => { sl[key] = e.target.value; dirty = true; state.textContent = 'Unsaved…'; save(); if (key !== 'notes') renderPreview(); });
   }
   $('#o-cover').onchange = (e) => { sl.options.cover = e.target.checked; changed(); };
   $('#o-songs').onchange = (e) => { sl.options.songs = e.target.checked; changed(); };
-  $('#notes').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
+  $('#notes-view').onchange = (e) => { localStorage.setItem(NOTES_VIEW_KEY, e.target.value); renderPreview(); };
   $('#zoom').onchange = (e) => { localStorage.setItem('songbook.zoom.sl', e.target.value); fitPreview($('#preview'), e.target.value); };
   $('#print').onclick = async () => {
     const { html } = await buildSetlistDoc(sl, sl.options);
