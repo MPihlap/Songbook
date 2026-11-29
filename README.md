@@ -102,6 +102,16 @@ PDF: click *Print / PDF*, choose **Save as PDF**. Margins are handled by the app
 
 Direct print links: `/?print=song:ID` and `/?print=setlist:ID`.
 
+## Planner
+
+Open **Planner** to combine gig setlists. In **Repertoire**, check the gigs and songs to include and choose **Plan rehearsal**. Each chart appears once in the rehearsal. When gigs use different arrangements, the rehearsal item lists their transpositions and notes. Readiness is shared across the band.
+
+**Statistics** counts every gig slot, including repeated encores, and compares distinct charts across gigs. It shows known playing time and flags missing durations. Mark a dated gig **Performed** or a rehearsal **Completed** to add its songs to their history.
+
+In **Rehearsals**, each member can reply to a proposed time using their usual Songbook name. Changing the time clears the old replies. Rehearsals are regular setlists that can be edited, played or printed. Planner data travels with the existing JSON backup.
+
+**Planner → Import** accepts metadata handoffs with a `catalog` of song references, `programmes` with ordered sets, and a `rehearsal_plan`. Preview the file, choose events, and resolve any ambiguous charts before applying. The import reuses existing songs by ID, creates empty charts for missing titles and skips existing events. Requested versions and keys are recorded in item notes. If a chart needs transposing, check its key and set the transposition in the gig editor. Unverified playlists stay unassigned.
+
 ## Hosting on Google Cloud Run
 
 The same app runs on Cloud Run. Cloud Run's disk is temporary, so [Litestream](https://litestream.io) keeps the database in a Cloud Storage bucket:

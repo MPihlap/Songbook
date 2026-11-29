@@ -13,7 +13,7 @@ RUN apt-get update \
  && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json server.js auth.js seed.js ./
+COPY package.json server.js auth.js seed.js planner-routes.js planner-import.js ./
 COPY public ./public
 COPY deploy/litestream.yml /etc/litestream.yml
 COPY deploy/entrypoint.sh /entrypoint.sh
