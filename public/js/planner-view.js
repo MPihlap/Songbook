@@ -40,8 +40,9 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
   view.replaceChildren(root);
   let data = await req('GET', '/api/planner');
   let tab = 'Repertoire', scope = 'selected', revision = 0;
+  // Only dated, upcoming gigs start selected; undated lists are usually old references.
   const selected = new Set(data.setlists.filter(l => listKind(l) === 'gig' && listStatus(l) === 'planned'
-    && (!l.date || l.date >= today())).map(l => l.id));
+    && l.date && l.date >= today()).map(l => l.id));
   const excluded = new Set();
 
   async function refresh() {
@@ -100,7 +101,7 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
         `<div class="pl-scroll"><table class="pl-table"><thead><tr><th>Gig</th><th>Compared with</th><th>Shared songs</th></tr></thead><tbody>
         ${stats.overlaps.map(p => `<tr><td>${link(p.a)}</td><td>${link(p.b)}</td><td>${p.shared}</td></tr>`).join('')}</tbody></table></div>` :
         '<p class="muted">Select two or more gigs to compare them.</p>'}
-      <h2>Performance log</h2><p class="muted">Mark a dated gig as performed to add its songs to their history.</p>
+      <h2>Performance log</h2><p class="muted">Mark a dated gig as performed to add its songs to their history. Archive old or reference setlists to hide them from the gig list.</p>
       ${gigs.map(l => `<div class="pl-event"><div>${link(l)} <small>${esc(l.date || 'Undated')}</small></div>
         <select aria-label="Status for ${esc(l.name)}" data-status="${l.id}">${options(GIG_STATUS, listStatus(l))}</select></div>`).join('')}`;
   }
@@ -133,12 +134,14 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
   function render() {
     if (!root.isConnected) return;
     const gridOffset = root.querySelector('[data-availability-grid]')?.scrollLeft || 0;
-    const stats = repertoire(data.songs, data.setlists, selected);
     const gigs = data.setlists.filter(l => listKind(l) === 'gig');
+    const archived = gigs.filter(l => listStatus(l) === 'archived');
+    for (const l of archived) selected.delete(l.id);
+    const stats = repertoire(data.songs, data.setlists, selected);
     root.innerHTML = `<div class="bar"><h1>Planner</h1><button class="ghost" data-refresh>Refresh</button></div>
       <nav class="pl-tabs" aria-label="Planner sections">${['Repertoire', 'Statistics', 'Rehearsals', 'Import'].map(t =>
         `<button data-tab="${t}" aria-pressed="${t === tab}">${t}</button>`).join('')}</nav><p role="alert" class="warn"></p>
-      ${['Repertoire', 'Statistics'].includes(tab) ? showPicker(gigs) : ''}
+      ${['Repertoire', 'Statistics'].includes(tab) ? showPicker(gigs.filter(l => !archived.includes(l))) : ''}
       ${tab === 'Repertoire' ? programme(stats) : tab === 'Statistics' ? statistics(stats, gigs) :
         tab === 'Rehearsals' ? rehearsals() : '<section data-import></section>'}`;
     const grid = root.querySelector('[data-availability-grid]');

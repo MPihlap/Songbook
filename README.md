@@ -106,7 +106,7 @@ Direct print links: `/?print=song:ID` and `/?print=setlist:ID`.
 
 Open **Planner** to combine gig setlists. In **Repertoire**, check the gigs and songs to include and choose **Plan rehearsal**. Each chart appears once in the rehearsal. When gigs use different arrangements, the rehearsal item lists their transpositions and notes. Readiness is shared across the band.
 
-**Statistics** counts every gig slot, including repeated encores, and compares distinct charts across gigs. It shows known playing time and flags missing durations. Mark a dated gig **Performed** or a rehearsal **Completed** to add its songs to their history.
+**Statistics** counts every gig slot, including repeated encores, and compares distinct charts across gigs. It shows known playing time and flags missing durations. Mark a dated gig **Performed** or a rehearsal **Completed** to add its songs to their history. Mark old or reference setlists **Archived** (no date needed) to hide them from the gig list. Only dated, upcoming gigs start selected.
 
 In **Rehearsals**, each row is a date and each musician has a column. One person can enter everyone's replies from the group chat. Musicians can also edit their own cells. Add the band members once in **Settings & backup**. Choose **Pending** to clear a reply. Changing the time clears replies for the old slot. Rehearsals can be edited, played or printed like other setlists. Planner data travels with the existing JSON backup.
 

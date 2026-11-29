@@ -1,7 +1,8 @@
 import { parseDuration } from './sheet.js';
 
 export const READINESS = { pending: 'Unchecked', revisit: 'Needs rehearsal', ready: 'Ready' };
-export const GIG_STATUS = { planned: 'Planned', performed: 'Performed' };
+// Archived: an old or reference setlist (often undated) that is no longer being prepared.
+export const GIG_STATUS = { planned: 'Planned', performed: 'Performed', archived: 'Archived' };
 export const REHEARSAL_STATUS = { proposed: 'Proposed', confirmed: 'Confirmed', completed: 'Completed' };
 export const AVAILABILITY = { yes: 'Available', no: 'Unavailable', maybe: 'Flexible' };
 

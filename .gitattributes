@@ -2,3 +2,5 @@
 *.sh text eol=lf
 Dockerfile text eol=lf
 *.yml text eol=lf
+# Example JSON is compared byte for byte with the converter's output in the tests.
+*.json text eol=lf
