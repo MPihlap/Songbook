@@ -1,0 +1,6 @@
+type,date,name,set,title,artist,version,key,venue,start,end,readiness
+gig,2027-03-13,Spring concert,Set 1,"North, Again",Mira Trio,Acoustic,D,Town Hall,,,
+gig,2027-03-13,Spring concert,Set 1,First Light,Mira Trio,,Am,,,,
+gig,2027-03-13,Spring concert,Encore,"North, Again",Mira Trio,,,,,,
+rehearsal,2027-03-09,Band rehearsal,,"North, Again",Mira Trio,,,Studio,18:00,20:00,revisit
+rehearsal,2027-03-09,Band rehearsal,,First Light,Mira Trio,,,,18:00,20:00,

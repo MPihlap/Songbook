@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_SONGS } from './seed.js';
 import { handleAuth, authEnabled, cookies } from './auth.js';
+import { keepPlanner, registerPlanner } from './planner-routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3070;
@@ -117,6 +118,14 @@ function tx(fn) {
   try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
+function insertSetlist(body) {
+  const vals = SETLIST_FIELDS.map(f => normField(f, body[f]));
+  const result = db.prepare(`INSERT INTO setlists (${SETLIST_FIELDS.join(',')}) VALUES (?,?,?,?,?)`).run(...vals);
+  const id = Number(result.lastInsertRowid);
+  if (Array.isArray(body.items)) writeItems(id, body.items);
+  return id;
+}
+
 // ---------- routes ----------
 const routes = [];
 const route = (method, pattern, handler) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>\\d+)')}$`), handler });
@@ -178,6 +187,11 @@ route('DELETE', '/api/members/:id', ({ id }) => { db.prepare('DELETE FROM member
 route('POST', '/api/songs', (_, body) => songOut(db.prepare('SELECT * FROM songs WHERE id = ?').get(insertSong(body || {}))));
 
 route('PUT', '/api/songs/:id', ({ id }, body) => {
+  if (body && 'layout' in body) {
+    const saved = db.prepare('SELECT layout FROM songs WHERE id = ?').get(id);
+    if (!saved) return null;
+    body.layout = keepPlanner(body.layout, parseJson(saved.layout));
+  }
   const fields = SONG_FIELDS.filter((f) => body && f in body);
   if (fields.length) {
     db.prepare(`UPDATE songs SET ${fields.map((f) => `${f} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`)
@@ -195,14 +209,19 @@ route('GET', '/api/setlists', () =>
 
 route('GET', '/api/setlists/:id', ({ id }) => getSetlist(id));
 
-route('POST', '/api/setlists', (_, body = {}) => tx(() => {
-  const vals = SETLIST_FIELDS.map((f) => normField(f, body[f]));
-  const id = Number(db.prepare(`INSERT INTO setlists (${SETLIST_FIELDS.join(',')}) VALUES (?,?,?,?,?)`).run(...vals).lastInsertRowid);
-  if (Array.isArray(body.items)) writeItems(id, body.items);
-  return getSetlist(id);
-}));
+route('POST', '/api/setlists', (_, body = {}) => tx(() => getSetlist(insertSetlist(body))));
 
 route('PUT', '/api/setlists/:id', ({ id }, body = {}) => tx(() => {
+  const saved = db.prepare('SELECT options, date FROM setlists WHERE id = ?').get(id);
+  if (!saved) return null;
+  if ('expectedDate' in body && saved.date !== body.expectedDate && saved.date !== body.date) {
+    throw Object.assign(new Error('The date changed in another view. Reopen the setlist to edit it.'), { status: 409 });
+  }
+  const options = parseJson(saved.options);
+  const moved = options?.planner?.kind === 'rehearsal' && 'date' in body && body.date !== saved.date;
+  if ('options' in body || moved) {
+    body.options = keepPlanner('options' in body ? body.options : options, options, moved);
+  }
   const fields = SETLIST_FIELDS.filter((f) => f in body);
   if (fields.length) {
     db.prepare(`UPDATE setlists SET ${fields.map((f) => `${f} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`)
@@ -213,6 +232,8 @@ route('PUT', '/api/setlists/:id', ({ id }, body = {}) => tx(() => {
 }));
 
 route('DELETE', '/api/setlists/:id', ({ id }) => { db.prepare('DELETE FROM setlists WHERE id = ?').run(id); return { ok: true }; });
+
+registerPlanner({ db, route, tx, parseJson, insertSong, insertSetlist, memberOf });
 
 route('GET', '/api/backup', () => ({
   version: 1,

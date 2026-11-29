@@ -5,6 +5,7 @@ import {
 import {
   layoutSong, songPagesHtml, setlistPageHtml, geometry, esc, parseDuration, formatDuration,
 } from './sheet.js';
+import { viewPlanner } from './planner-view.js';
 
 // ---------------- api ----------------
 async function req(method, url, body) {
@@ -201,6 +202,7 @@ const routes = [
   // ?sl=ID: the song was opened from that setlist (Back and Play stay within it)
   [/^#\/song\/(\d+)(?:\?sl=(\d+))?$/, (m) => viewEditor(Number(m[1]), m[2] ? Number(m[2]) : null)],
   [/^#\/setlists\/?$/, viewSetlists],
+  [/^#\/planner\/?$/, () => viewPlanner(view, { req, members, me, modal, toast })],
   [/^#\/setlist\/(\d+)$/, (m) => viewSetlist(Number(m[1]))],
   // rehearsal mode: #/play/setlist/6/0 (slide index), #/play/setlist/6/s7 (start at song 7), #/play/song/7
   [/^#\/play\/(setlist|song)\/(\d+)(?:\/(s?\d+))?$/, (m) => viewPlay(m[1], Number(m[2]), m[3] || '0')],
@@ -690,6 +692,11 @@ async function viewSetlists() {
     if (dup) {
       e.stopPropagation();
       const src = await api.setlist(Number(dup.dataset.dup));
+      if (src.options?.planner) {
+        const { kind, start, end } = src.options.planner;
+        if (kind === 'rehearsal') src.options.planner = { kind, start, end, status: 'proposed' };
+        else delete src.options.planner;
+      }
       const copy = await api.createSetlist({ ...src, name: `${src.name} (copy)`, items: src.items });
       location.hash = `#/setlist/${copy.id}`;
       return;
@@ -786,12 +793,16 @@ async function viewSetlist(id) {
   const libById = new Map(lib.map((s) => [s.id, s]));
   const state = $('#state');
   let dirty = false;
+  let savedDate = sl.date;
 
   const save = debounce(async () => {
     if (!dirty) return;
     state.textContent = 'Saving…';
     try {
-      await api.saveSetlist(id, { name: sl.name, date: sl.date, venue: sl.venue, notes: sl.notes, options: sl.options, items: sl.items });
+      const payload = { name: sl.name, venue: sl.venue, notes: sl.notes, options: sl.options, items: sl.items };
+      if (sl.date !== savedDate) Object.assign(payload, { date: sl.date, expectedDate: savedDate });
+      await api.saveSetlist(id, payload);
+      if ('date' in payload) savedDate = payload.date;
       dirty = false; state.textContent = 'Saved'; state.classList.remove('dirty');
     } catch (e) { state.textContent = `Save failed: ${e.message}`; }
   }, 600);
