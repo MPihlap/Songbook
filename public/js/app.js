@@ -1043,9 +1043,11 @@ async function viewPlay(kind, id, startArg) {
       if (token !== renderToken) return;
       const res = layoutSong(song, { settings, transpose: s.transpose, badge: s.n ?? null, notes: notesOpt() });
       const { geo } = res;
-      // crop the page margins so the music is as large as possible
-      const crop = `width:${geo.contentW}mm;height:${geo.contentH}mm`;
-      const shift = `margin-left:-${geo.m.l}mm;margin-top:-${geo.m.t}mm`;
+      // crop most of the page margins so the music is as large as possible, keeping a thin
+      // white border so the text doesn't touch the edges (as on paper)
+      const pad = { l: Math.min(5, geo.m.l), r: Math.min(5, geo.m.r), t: Math.min(4, geo.m.t), b: Math.min(5, geo.m.b) };
+      const crop = `width:${geo.contentW + pad.l + pad.r}mm;height:${geo.contentH + pad.t + pad.b}mm`;
+      const shift = `margin-left:-${geo.m.l - pad.l}mm;margin-top:-${geo.m.t - pad.t}mm`;
       const holder = document.createElement('div');
       holder.innerHTML = songPagesHtml(res);
       html = `<div class="pl-pages">${$$('.page', holder).map((p) => {
