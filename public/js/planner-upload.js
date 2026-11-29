@@ -1,8 +1,10 @@
 import { esc } from './sheet.js';
+import { convertRepertoireCsv } from './repertoire-csv.js';
 
 export function showImport(host, { req, songs, onDone }) {
-  host.innerHTML = `<h2>Import repertoire metadata</h2><p>Choose a handoff JSON file to review chart matches, gig setlists and rehearsals.</p>
-    <label class="pl-file">Handoff file <input type="file" accept=".json,application/json"></label>
+  host.innerHTML = `<h2>Import repertoire metadata</h2><p>Choose a spreadsheet CSV or handoff JSON to preview the gigs, rehearsals and chart matches.</p>
+    <p><a href="/examples/repertoire.csv" download>Download example CSV</a> · <a href="/examples/repertoire.json" download>Download example JSON</a></p>
+    <label class="pl-file">Repertoire file <input type="file" accept=".csv,.json,text/csv,application/json"></label>
     <p role="status" aria-live="polite"></p><div data-preview></div>`;
   const status = host.querySelector('[role="status"]'), area = host.querySelector('[data-preview]');
   const library = [...songs].sort((a,b) => a.title.localeCompare(b.title));
@@ -54,7 +56,8 @@ export function showImport(host, { req, songs, onDone }) {
     preview = null; area.replaceChildren(); status.textContent = '';
     if (!source) return;
     try {
-      const parsed = JSON.parse(await source.text());
+      const content = await source.text();
+      const parsed = /\.csv$/i.test(source.name) ? convertRepertoireCsv(content) : JSON.parse(content);
       if (token !== version) return;
       file = parsed; include = null; matches = Object.create(null);
       await update();

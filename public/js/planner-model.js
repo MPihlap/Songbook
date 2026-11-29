@@ -3,7 +3,7 @@ import { parseDuration } from './sheet.js';
 export const READINESS = { pending: 'Unchecked', revisit: 'Needs rehearsal', ready: 'Ready' };
 export const GIG_STATUS = { planned: 'Planned', performed: 'Performed' };
 export const REHEARSAL_STATUS = { proposed: 'Proposed', confirmed: 'Confirmed', completed: 'Completed' };
-export const AVAILABILITY = { yes: 'Available', maybe: 'Maybe', no: 'Unavailable' };
+export const AVAILABILITY = { yes: 'Available', no: 'Unavailable', maybe: 'Flexible' };
 
 export function listKind(list) {
   return list.planner?.kind === 'rehearsal' ? 'rehearsal' : 'gig';

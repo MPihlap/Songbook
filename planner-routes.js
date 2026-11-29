@@ -114,14 +114,23 @@ export function registerPlanner({ db, route, tx, parseJson, insertSong, insertSe
 
   route('PUT', '/api/planner/rehearsals/:id/availability', ({ id }, data, req) => editList(id, list => {
     requireRehearsal(list);
-    const member = memberOf(req);
-    if (!member) throw badRequest('Pick your band member name first.');
     if (list.planner.status === 'completed') throw badRequest('This rehearsal has already taken place.');
     checkSlot(list, data?.expectedSlot);
-    if (data.vote !== '' && !Object.hasOwn(AVAILABILITY, data.vote)) throw badRequest('Unknown availability value.');
+    // Older clients send only a vote, for the member picked on this device.
+    const memberId = data.memberId === undefined ? memberOf(req)?.id : data.memberId;
+    if (!Number.isSafeInteger(memberId) || !db.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) {
+      throw badRequest('Choose an existing band member.');
+    }
+    if (typeof data.vote !== 'string' || (data.vote !== '' && !Object.hasOwn(AVAILABILITY, data.vote))) {
+      throw badRequest('Unknown availability value.');
+    }
     const votes = { ...list.planner.votes };
-    if (data.vote) votes[member.id] = data.vote;
-    else delete votes[member.id];
+    const current = votes[memberId] || '';
+    if (data.expectedVote !== undefined && current !== data.expectedVote && current !== data.vote) {
+      throw Object.assign(new Error('This reply changed on another device. Review the latest reply and try again.'), { status: 409 });
+    }
+    if (data.vote) votes[memberId] = data.vote;
+    else delete votes[memberId];
     list.planner.votes = votes;
   }));
 

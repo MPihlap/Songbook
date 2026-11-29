@@ -202,7 +202,7 @@ const routes = [
   // ?sl=ID: the song was opened from that setlist (Back and Play stay within it)
   [/^#\/song\/(\d+)(?:\?sl=(\d+))?$/, (m) => viewEditor(Number(m[1]), m[2] ? Number(m[2]) : null)],
   [/^#\/setlists\/?$/, viewSetlists],
-  [/^#\/planner\/?$/, () => viewPlanner(view, { req, members, me, pickMember, modal, toast })],
+  [/^#\/planner\/?$/, () => viewPlanner(view, { req, members, me, modal, toast })],
   [/^#\/setlist\/(\d+)$/, (m) => viewSetlist(Number(m[1]))],
   // rehearsal mode: #/play/setlist/6/0 (slide index), #/play/setlist/6/s7 (start at song 7), #/play/song/7
   [/^#\/play\/(setlist|song)\/(\d+)(?:\/(s?\d+))?$/, (m) => viewPlay(m[1], Number(m[2]), m[3] || '0')],

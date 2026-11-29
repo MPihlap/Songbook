@@ -33,7 +33,7 @@ function rehearsalItem(row) {
   return { song_id: row.id, transpose: chart, notes };
 }
 
-export async function viewPlanner(view, { req, members, me, pickMember, modal, toast }) {
+export async function viewPlanner(view, { req, members, me, modal, toast }) {
   const root = document.createElement('div');
   root.className = 'pad planner';
   root.innerHTML = '<h1>Planner</h1><p role="status">Loading repertoire…</p>';
@@ -107,22 +107,32 @@ export async function viewPlanner(view, { req, members, me, pickMember, modal, t
 
   function rehearsals() {
     const sessions = data.setlists.filter(l => listKind(l) === 'rehearsal');
-    return `<div class="pl-bar"><button data-empty-session>Propose a rehearsal time</button></div>
-      ${sessions.map(l => {
-        const p = l.planner, closed = listStatus(l) === 'completed';
-        const time = [p.start, p.end].filter(Boolean).join('–');
-        return `<section class="pl-session"><div class="pl-bar"><h2>${link(l)}</h2>
-          <select data-status="${l.id}" aria-label="Status for ${esc(l.name)}">${options(REHEARSAL_STATUS, listStatus(l))}</select></div>
-          <p>${[l.date, time, l.venue, `${l.items.length} song slots`].filter(Boolean).map(esc).join(' · ')}</p>
-          <ul class="pl-votes">${members.map(m => `<li>${esc(m.name)} <strong>${esc(AVAILABILITY[p.votes?.[m.id]] || 'No reply')}</strong></li>`).join('')}</ul>
-          ${closed ? '' : `<div class="pl-bar">${me ? `<label>My availability <select data-vote="${l.id}">${options({ '': 'No reply', ...AVAILABILITY }, p.votes?.[me.id] || '')}</select></label>` :
-            '<button data-member>Pick your name to respond</button>'}<button data-move="${l.id}">Change time</button></div>`}
-          </section>`;
-      }).join('') || '<p class="empty">No rehearsals yet. Propose a time here or build a song list in Repertoire.</p>'}`;
+    const propose = '<div class="pl-bar"><button data-empty-session>Propose a rehearsal time</button></div>';
+    if (!sessions.length) return propose + '<p class="empty">No rehearsals yet. Propose a time here or build a song list in Repertoire.</p>';
+    const replies = { '': 'Pending', ...AVAILABILITY };
+    const rows = sessions.map(list => {
+      const time = [list.planner.start, list.planner.end].filter(Boolean).join('–');
+      const slot = [list.date, time].filter(Boolean).join(' ');
+      const closed = listStatus(list) === 'completed';
+      const cells = members.map(member => {
+        const vote = list.planner.votes?.[member.id] || '';
+        if (closed) return `<td>${esc(replies[vote] || 'Pending')}</td>`;
+        return `<td><select data-vote="${list.id}" data-member-id="${member.id}" aria-label="Availability for ${esc(member.name)} at ${esc(list.name)} on ${esc(slot)}">${options(replies, vote)}</select></td>`;
+      }).join('');
+      return `<tr><th scope="row">${esc(slot)}<small>${link(list)}</small>
+        <small>${[list.venue, `${list.items.length} song slots`].filter(Boolean).map(esc).join(' · ')}</small></th>${cells}
+        <td><select data-status="${list.id}" aria-label="Status for ${esc(list.name)}">${options(REHEARSAL_STATUS, listStatus(list))}</select>
+        ${closed ? '' : `<button data-move="${list.id}">Change time</button>`}</td></tr>`;
+    });
+    return `${propose}<h2>Rehearsal availability</h2><p>${members.length ? 'Enter replies from the group chat or update your own availability.' : 'Add musicians under Settings & backup to record their availability.'}</p>
+      <div class="pl-scroll" data-availability-grid><table class="pl-table pl-availability" aria-label="Rehearsal availability">
+      <thead><tr><th scope="col">Date and rehearsal</th>${members.map(m => `<th scope="col">${esc(m.name)}${m.id === me?.id ? ' (you)' : ''}</th>`).join('')}<th scope="col">Rehearsal status</th></tr></thead>
+      <tbody>${rows.join('')}</tbody></table></div>`;
   }
 
   function render() {
     if (!root.isConnected) return;
+    const gridOffset = root.querySelector('[data-availability-grid]')?.scrollLeft || 0;
     const stats = repertoire(data.songs, data.setlists, selected);
     const gigs = data.setlists.filter(l => listKind(l) === 'gig');
     root.innerHTML = `<div class="bar"><h1>Planner</h1><button class="ghost" data-refresh>Refresh</button></div>
@@ -131,6 +141,8 @@ export async function viewPlanner(view, { req, members, me, pickMember, modal, t
       ${['Repertoire', 'Statistics'].includes(tab) ? showPicker(gigs) : ''}
       ${tab === 'Repertoire' ? programme(stats) : tab === 'Statistics' ? statistics(stats, gigs) :
         tab === 'Rehearsals' ? rehearsals() : '<section data-import></section>'}`;
+    const grid = root.querySelector('[data-availability-grid]');
+    if (grid) grid.scrollLeft = gridOffset;
     if (tab === 'Import') showImport(root.querySelector('[data-import]'), { req, songs: data.songs,
       onDone: async message => { tab = 'Rehearsals'; await refresh(); toast(message); } });
   }
@@ -168,7 +180,6 @@ export async function viewPlanner(view, { req, members, me, pickMember, modal, t
     if (!b) return;
     if (b.dataset.tab) { if (tab !== b.dataset.tab) { tab = b.dataset.tab; render(); } }
     else if (b.hasAttribute('data-refresh')) await refresh().catch(report);
-    else if (b.hasAttribute('data-member')) pickMember();
     else if (b.hasAttribute('data-empty-session')) sessionForm(null);
     else if (b.dataset.move) sessionForm(data.setlists.find(l => l.id === Number(b.dataset.move)));
     else if (b.hasAttribute('data-new')) {
@@ -189,7 +200,10 @@ export async function viewPlanner(view, { req, members, me, pickMember, modal, t
     else if (c.dataset.status) change(`/api/planner/setlists/${c.dataset.status}/status`, { status: c.value }, c);
     else if (c.dataset.vote) {
       const l = data.setlists.find(l => l.id === Number(c.dataset.vote));
-      change(`/api/planner/rehearsals/${l.id}/availability`, { vote: c.value, expectedSlot: slotOf(l) }, c);
+      const memberId = Number(c.dataset.memberId);
+      change(`/api/planner/rehearsals/${l.id}/availability`, {
+        memberId, vote: c.value, expectedVote: l.planner.votes?.[memberId] || '', expectedSlot: slotOf(l),
+      }, c);
     }
   });
   render();

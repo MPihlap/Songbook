@@ -1,0 +1,57 @@
+{
+  "catalog": [
+    {
+      "ref": "s1",
+      "title": "North, Again",
+      "artist": "Mira Trio",
+      "reference_version": "Acoustic",
+      "performance_key": "D"
+    },
+    {
+      "ref": "s2",
+      "title": "First Light",
+      "artist": "Mira Trio",
+      "performance_key": "Am"
+    }
+  ],
+  "programmes": [
+    {
+      "name": "Spring concert",
+      "date": "2027-03-13",
+      "sets": [
+        {
+          "label": "Set 1",
+          "song_refs": [
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "label": "Encore",
+          "song_refs": [
+            "s1"
+          ]
+        }
+      ],
+      "venue": "Town Hall"
+    }
+  ],
+  "rehearsal_plan": [
+    {
+      "date": "2027-03-09",
+      "time": "18:00-20:00",
+      "songs": [
+        {
+          "song_ref": "s1",
+          "readiness": "revisit"
+        },
+        {
+          "song_ref": "s2",
+          "readiness": "pending"
+        }
+      ],
+      "name": "Band rehearsal",
+      "venue": "Studio"
+    }
+  ]
+}

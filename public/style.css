@@ -41,7 +41,7 @@ label.inline { display: inline-flex; align-items: center; gap: 5px; color: var(-
 .planner small { display: block; color: var(--muted); }
 .planner a { color: var(--accent); }
 .planner [role=alert]:empty, .pl-form [role=alert]:empty { display: none; }
-.pl-tabs, .pl-bar, .pl-event, .pl-votes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pl-tabs, .pl-bar, .pl-event { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pl-tabs { margin-bottom: 16px; }
 .pl-tabs [aria-pressed=true] { background: var(--fg); color: white; border-color: var(--fg); }
 .pl-bar { margin: 14px 0; }
@@ -61,10 +61,11 @@ label.inline { display: inline-flex; align-items: center; gap: 5px; color: var(-
 .pl-totals dt { color: var(--muted); }
 .pl-totals dd { margin: 0; font-size: 24px; font-weight: 650; }
 .pl-event { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
-.pl-session { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0 14px; margin: 10px 0; }
-.pl-votes { list-style: none; padding: 0; }
-.pl-votes li { color: var(--muted); }
-.pl-votes strong { color: var(--fg); }
+.pl-availability th:first-child { position: sticky; left: 0; min-width: 9rem; }
+.pl-availability th[scope=row] { background: var(--panel); }
+.pl-availability th small { font-weight: normal; }
+.pl-availability td:last-child > * { display: block; }
+.pl-availability td:last-child button { margin-top: 4px; }
 .pl-form { display: grid; gap: 10px; }
 .pl-form label { display: grid; grid-template-columns: 65px minmax(0, 1fr); align-items: center; }
 .planner button:disabled { cursor: default; opacity: .55; }

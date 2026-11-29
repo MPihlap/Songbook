@@ -108,9 +108,27 @@ Open **Planner** to combine gig setlists. In **Repertoire**, check the gigs and 
 
 **Statistics** counts every gig slot, including repeated encores, and compares distinct charts across gigs. It shows known playing time and flags missing durations. Mark a dated gig **Performed** or a rehearsal **Completed** to add its songs to their history.
 
-In **Rehearsals**, each member can reply to a proposed time using their usual Songbook name. Changing the time clears the old replies. Rehearsals are regular setlists that can be edited, played or printed. Planner data travels with the existing JSON backup.
+In **Rehearsals**, each row is a date and each musician has a column. One person can enter everyone's replies from the group chat. Musicians can also edit their own cells. Add the band members once in **Settings & backup**. Choose **Pending** to clear a reply. Changing the time clears replies for the old slot. Rehearsals can be edited, played or printed like other setlists. Planner data travels with the existing JSON backup.
 
-**Planner → Import** accepts metadata handoffs with a `catalog` of song references, `programmes` with ordered sets, and a `rehearsal_plan`. Preview the file, choose events, and resolve any ambiguous charts before applying. The import reuses existing songs by ID, creates empty charts for missing titles and skips existing events. Requested versions and keys are recorded in item notes. If a chart needs transposing, check its key and set the transposition in the gig editor. Unverified playlists stay unassigned.
+**Planner → Import** accepts a repertoire CSV or a metadata handoff JSON with a `catalog`, `programmes` and `rehearsal_plan`. Select the file, check the chart matches, choose the events, then apply the preview. The import reuses existing songs by ID, creates empty charts for missing titles and skips existing events. Requested versions and keys are recorded in item notes. If a chart needs transposing, check its key and set the transposition in the gig editor. Unverified playlists stay unassigned.
+
+### Converting a repertoire spreadsheet
+
+Start with the [example CSV](public/examples/repertoire.csv). Keep one row per song slot in playing order, including repeated encores. Export the sheet as a comma-separated UTF-8 CSV and open it directly in **Planner → Import**. The same converter runs offline from the repository root.
+
+```sh
+node tools/convert-repertoire.mjs public/examples/repertoire.csv handoff.json
+```
+
+The example produces [this handoff JSON](public/examples/repertoire.json). Omit the output path to print JSON to standard output.
+
+| CSV columns | How to use them |
+| --- | --- |
+| `type`, `date`, `title` | Include these headers. Use `gig` or `rehearsal` and a date in `YYYY-MM-DD` format. An empty rehearsal can have a blank title. |
+| `name`, `set` | Repeat the gig name and set label on each gig row. A rehearsal name is optional. Consecutive slots with the same set label stay together. |
+| `artist`, `version`, `key`, `ref` | Repeat the title and artist to reuse a song. You can give its version and key once. To distinguish arrangements with different metadata for the same title and artist, assign each a distinct `ref` and repeat that identifier on its rows. |
+| `venue`, `formation`, `playlist`, `playlist_assignment` | Venue applies to either event type. The other fields describe a gig. To attach a verified playlist, set its assignment to `confirmed`. |
+| `start`, `end`, `status`, `readiness` | For rehearsals, use both 24-hour times (`HH:MM`) or leave both blank. Repeat date and times for every song in the session. Status defaults to `proposed`, with `confirmed` and `completed` also supported. Readiness is an optional per-song note. |
 
 ## Hosting on Google Cloud Run
 

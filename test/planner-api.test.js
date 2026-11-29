@@ -100,3 +100,37 @@ test('availability, readiness and history survive other members editing and back
   assert.equal(restored.songs.find(s => s.id === song.id).readiness, 'ready');
   assert.equal(restored.setlists.find(l => l.id === id).planner.status, 'completed');
 });
+
+test('a coordinator can enter chat replies, and musicians can edit the same cells themselves', async t => {
+  const api = await localApi(t);
+  const organizer = await api('POST', 'members', { name: 'Organizer' });
+  const bass = await api('POST', 'members', { name: 'Bass' });
+  const drums = await api('POST', 'members', { name: 'Drums' });
+  const { id } = await api('POST', 'planner/rehearsals', {
+    name: 'Band practice', date: '2027-03-09', items: [], requestId: 'group-availability-test',
+  });
+  const endpoint = `planner/rehearsals/${id}/availability`;
+  const slot = '2027-03-09||';
+  const reply = (memberId, vote, expectedVote, options = {}) => api('PUT', endpoint,
+    { memberId, vote, expectedVote, expectedSlot: slot }, options);
+  const device = { member: organizer.id };
+  await Promise.all([reply(bass.id, 'yes', '', device), reply(drums.id, 'no', '', device)]);
+  assert.equal((await api('GET', 'members', undefined, device)).me.id, organizer.id);
+  assert.deepEqual((await api('GET', `setlists/${id}`)).options.planner.votes, { [bass.id]: 'yes', [drums.id]: 'no' });
+
+  // A player's own legacy client writes to the same cell. A stale group-chat entry cannot overwrite it.
+  await api('PUT', endpoint, { vote: 'maybe', expectedSlot: slot }, { member: bass.id });
+  await reply(bass.id, 'no', 'yes', { ...device, status: 409 });
+  const retry = await reply(bass.id, 'maybe', 'yes', device);
+  assert.deepEqual(retry.planner.votes, { [bass.id]: 'maybe', [drums.id]: 'no' });
+  assert.deepEqual((await reply(drums.id, '', 'no')).planner.votes, { [bass.id]: 'maybe' });
+  await reply(9999, 'yes', '', { ...device, status: 400 });
+  await reply(null, 'yes', '', { ...device, status: 400 });
+  await reply(bass.id, 'sometimes', 'maybe', { ...device, status: 400 });
+
+  await api('PUT', `planner/rehearsals/${id}/slot`, { date: '2027-03-10', expectedSlot: slot });
+  await reply(bass.id, 'yes', '', { ...device, status: 409 });
+  await api('PUT', `planner/setlists/${id}/status`, { status: 'completed' });
+  await api('PUT', endpoint, { memberId: bass.id, vote: 'yes', expectedSlot: '2027-03-10||' }, { ...device, status: 400 });
+  assert.deepEqual((await api('GET', `setlists/${id}`)).options.planner.votes, {});
+});
