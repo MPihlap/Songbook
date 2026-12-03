@@ -38,7 +38,7 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
   root.className = 'pad planner';
   root.innerHTML = '<h1>Planner</h1><p role="status">Loading repertoire…</p>';
   view.replaceChildren(root);
-  let data = await req('GET', '/api/planner');
+  let data = await req('GET', 'api/planner');
   let tab = 'Repertoire', scope = 'selected', revision = 0;
   // Only dated, upcoming gigs start selected; undated lists are usually old references.
   const selected = new Set(data.setlists.filter(l => listKind(l) === 'gig' && listStatus(l) === 'planned'
@@ -47,7 +47,7 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
 
   async function refresh() {
     const token = ++revision;
-    const updated = await req('GET', '/api/planner');
+    const updated = await req('GET', 'api/planner');
     if (token !== revision || !root.isConnected) return;
     data = updated;
     render();
@@ -170,8 +170,8 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
       button.disabled = true;
       const values = Object.fromEntries(new FormData(form));
       try {
-        if (moving) await req('PUT', `/api/planner/rehearsals/${list.id}/slot`, { ...values, expectedSlot: slotOf(list) });
-        else await req('POST', '/api/planner/rehearsals', { ...values, items, requestId });
+        if (moving) await req('PUT', `api/planner/rehearsals/${list.id}/slot`, { ...values, expectedSlot: slotOf(list) });
+        else await req('POST', 'api/planner/rehearsals', { ...values, items, requestId });
         m.close(); tab = 'Rehearsals'; await refresh();
       } catch (err) { form.querySelector('[role="alert"]').textContent = err.message; }
       finally { button.disabled = false; }
@@ -199,12 +199,12 @@ export async function viewPlanner(view, { req, members, me, modal, toast }) {
       const stats = repertoire(data.songs, data.setlists, selected);
       for (const s of scope === 'all' ? stats.library : stats.selected) c.checked ? excluded.delete(s.id) : excluded.add(s.id);
       render();
-    } else if (c.dataset.readiness) change(`/api/planner/songs/${c.dataset.readiness}/readiness`, { readiness: c.value }, c);
-    else if (c.dataset.status) change(`/api/planner/setlists/${c.dataset.status}/status`, { status: c.value }, c);
+    } else if (c.dataset.readiness) change(`api/planner/songs/${c.dataset.readiness}/readiness`, { readiness: c.value }, c);
+    else if (c.dataset.status) change(`api/planner/setlists/${c.dataset.status}/status`, { status: c.value }, c);
     else if (c.dataset.vote) {
       const l = data.setlists.find(l => l.id === Number(c.dataset.vote));
       const memberId = Number(c.dataset.memberId);
-      change(`/api/planner/rehearsals/${l.id}/availability`, {
+      change(`api/planner/rehearsals/${l.id}/availability`, {
         memberId, vote: c.value, expectedVote: l.planner.votes?.[memberId] || '', expectedSlot: slotOf(l),
       }, c);
     }

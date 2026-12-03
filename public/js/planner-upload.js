@@ -3,7 +3,7 @@ import { convertRepertoireCsv } from './repertoire-csv.js';
 
 export function showImport(host, { req, songs, onDone }) {
   host.innerHTML = `<h2>Import repertoire metadata</h2><p>Choose a spreadsheet CSV or handoff JSON to preview the gigs, rehearsals and chart matches.</p>
-    <p><a href="/examples/repertoire.csv" download>Download example CSV</a> · <a href="/examples/repertoire.json" download>Download example JSON</a></p>
+    <p><a href="examples/repertoire.csv" download>Download example CSV</a> · <a href="examples/repertoire.json" download>Download example JSON</a></p>
     <label class="pl-file">Repertoire file <input type="file" accept=".csv,.json,text/csv,application/json"></label>
     <p role="status" aria-live="polite"></p><div data-preview></div>`;
   const status = host.querySelector('[role="status"]'), area = host.querySelector('[data-preview]');
@@ -44,7 +44,7 @@ export function showImport(host, { req, songs, onDone }) {
     area.replaceChildren();
     status.textContent = 'Checking matches…';
     try {
-      const result = await req('POST', '/api/planner/import/preview', payload());
+      const result = await req('POST', 'api/planner/import/preview', payload());
       if (token !== version || !host.isConnected) return;
       preview = result;
       draw();
@@ -81,7 +81,7 @@ export function showImport(host, { req, songs, onDone }) {
     host.querySelector('[type="file"]').disabled = true;
     area.querySelectorAll('button, input, select').forEach(el => { el.disabled = true; });
     try {
-      const result = await req('POST', '/api/planner/import/apply', body);
+      const result = await req('POST', 'api/planner/import/apply', body);
       await onDone(`Added ${result.addedSongs} charts and ${result.addedSetlists} setlists.`);
     } catch (err) {
       await update();

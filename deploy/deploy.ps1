@@ -3,25 +3,34 @@
   Deploys Songbook to Google Cloud Run (SQLite + Litestream backup to Cloud Storage).
 
 .DESCRIPTION
-  Safe to re-run: each step only creates what is missing. The first run asks for the band
-  password and stores it in Secret Manager. Requires the gcloud CLI, logged in (`gcloud auth login`),
-  and a project with billing enabled.
+  Safe to re-run: each step only creates what is missing. Requires the gcloud CLI, logged in
+  (`gcloud auth login`), and a project with billing enabled.
+
+  The site can hold several bands, each at its own address (https://…/<band>/) with its own password.
+  Bands and their passwords are managed on the admin page (https://…/admin), which uses the admin
+  password stored here. The first run asks for the first band's password and the admin password.
 
 .EXAMPLE
   .\deploy\deploy.ps1 -ProjectId my-band-project
-  .\deploy\deploy.ps1 -ProjectId my-band-project -NewPassword     # change the band password
+  .\deploy\deploy.ps1 -ProjectId my-band-project -NewAdminPassword   # change the admin password
+  .\deploy\deploy.ps1 -ProjectId my-band-project -FirstBand 'blues:The Blues Band'   # fresh site only
 #>
 param(
   [Parameter(Mandatory = $true)][string]$ProjectId,
   [string]$Region = 'europe-north1',
   [string]$Service = 'songbook',
   [string]$Bucket = '',
-  [switch]$NewPassword
+  # The band created on the very first start ("address:Name"); an older single-band site's songs move into it.
+  [string]$FirstBand = 'andonix:Andonix',
+  # Only used on the very first start: the first band's password. Later, change band passwords on the admin page.
+  [switch]$NewPassword,
+  [switch]$NewAdminPassword
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $Bucket) { $Bucket = "$ProjectId-songbook-db" }
 $SecretName = 'songbook-password'
+$AdminSecretName = 'songbook-admin-password'
 $SaName = 'songbook-run'
 $SaEmail = "$SaName@$ProjectId.iam.gserviceaccount.com"
 
@@ -77,20 +86,27 @@ if (-not (Test-Gcloud iam service-accounts describe $SaEmail)) {
 } else { Write-Host 'exists' }
 Invoke-Gcloud storage buckets add-iam-policy-binding "gs://$Bucket" "--member=serviceAccount:$SaEmail" '--role=roles/storage.objectAdmin' --quiet | Out-Null
 
-Step "Band password (Secret Manager: $SecretName)"
-$secretExists = Test-Gcloud secrets describe $SecretName
-if (-not $secretExists -or $NewPassword) {
-  $secure = Read-Host -AsSecureString 'Band password'
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-  if ($plain.Length -lt 8) { throw 'Use at least 8 characters.' }
-  $tmp = Join-Path $env:TEMP 'songbook-pw.txt'
-  [IO.File]::WriteAllText($tmp, $plain)
-  try {
-    if ($secretExists) { Invoke-Gcloud secrets versions add $SecretName "--data-file=$tmp" }
-    else { Invoke-Gcloud secrets create $SecretName "--data-file=$tmp" --replication-policy=automatic }
-  } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
-} else { Write-Host 'exists (use -NewPassword to change it)' }
-Invoke-Gcloud secrets add-iam-policy-binding $SecretName "--member=serviceAccount:$SaEmail" '--role=roles/secretmanager.secretAccessor' --quiet | Out-Null
+function Set-PasswordSecret($name, $prompt, $force) {
+  $exists = Test-Gcloud secrets describe $name
+  if (-not $exists -or $force) {
+    $secure = Read-Host -AsSecureString $prompt
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    if ($plain.Length -lt 8) { throw 'Use at least 8 characters.' }
+    $tmp = Join-Path $env:TEMP 'songbook-pw.txt'
+    [IO.File]::WriteAllText($tmp, $plain)
+    try {
+      if ($exists) { Invoke-Gcloud secrets versions add $name "--data-file=$tmp" }
+      else { Invoke-Gcloud secrets create $name "--data-file=$tmp" --replication-policy=automatic }
+    } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+  } else { Write-Host 'exists' }
+  Invoke-Gcloud secrets add-iam-policy-binding $name "--member=serviceAccount:$SaEmail" '--role=roles/secretmanager.secretAccessor' --quiet | Out-Null
+}
+
+Step "First band's password (Secret Manager: $SecretName; used once, when the band list is created)"
+Set-PasswordSecret $SecretName "Password for the first band ($FirstBand)" $NewPassword
+
+Step "Admin password (Secret Manager: $AdminSecretName; for https://…/admin)"
+Set-PasswordSecret $AdminSecretName 'Admin password (to create bands and set their passwords)' $NewAdminPassword
 
 Step 'Building and deploying (Cloud Build, a few minutes)'
 Push-Location (Join-Path $PSScriptRoot '..')
@@ -100,8 +116,8 @@ try {
   Invoke-Gcloud run deploy $Service --source . --region $Region --service-account $SaEmail `
     --max-instances 1 --min-instances 0 --cpu 1 --memory 512Mi --no-cpu-throttling `
     --execution-environment gen2 --port 8080 --allow-unauthenticated `
-    --set-env-vars "LITESTREAM_BUCKET=$Bucket" `
-    --set-secrets "SONGBOOK_PASSWORD=${SecretName}:latest" --quiet
+    --set-env-vars "LITESTREAM_BUCKET=$Bucket,SONGBOOK_FIRST_BAND=$FirstBand" `
+    --set-secrets "SONGBOOK_PASSWORD=${SecretName}:latest,SONGBOOK_ADMIN_PASSWORD=${AdminSecretName}:latest" --quiet
 } finally { Pop-Location }
 
 Step 'Making the app reachable (the band password protects it)'
@@ -118,6 +134,8 @@ if ($policy -match '"allUsers"') {
 }
 
 $url = (& gcloud run services describe $Service --region $Region --format 'value(status.url)')
+$firstSlug = $FirstBand.Split(':')[0]
 Write-Host "`nSongbook is live at $url" -ForegroundColor Green
-Write-Host 'First time? Move your songs over: local app -> Settings & backup -> Download backup,'
-Write-Host "then $url -> Settings & backup -> Restore from file."
+Write-Host "  first band:  $url/$firstSlug/"
+Write-Host "  admin page:  $url/admin   (create bands, set their passwords)"
+Write-Host '  (with a custom domain, use that instead of the run.app address)'

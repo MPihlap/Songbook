@@ -1,6 +1,16 @@
-# Litestream: continuously replicates the SQLite database to Cloud Storage.
+# Litestream: continuously replicates the SQLite databases to Cloud Storage.
 # LITESTREAM_BUCKET is set on the Cloud Run service (see deploy/deploy.ps1).
+#
+#   gs://<bucket>/admin.db            the list of bands and their passwords
+#   gs://<bucket>/bands/<slug>.db     one per band
+#   gs://<bucket>/songbook.db         the old single-band database (no longer written; kept as a copy)
 dbs:
-  - path: /data/songbook.db
+  - path: /data/admin.db
     replica:
-      url: gs://${LITESTREAM_BUCKET}/songbook.db
+      url: gs://${LITESTREAM_BUCKET}/admin.db
+  # Every band's database. `watch` starts backing up a band created on the admin page within seconds.
+  - dir: /data/bands
+    pattern: "*.db"
+    watch: true
+    replica:
+      url: gs://${LITESTREAM_BUCKET}/bands

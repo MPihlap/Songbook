@@ -1,8 +1,8 @@
 // Give every highlight that has no owner yet to one band member:  ==Sha la==  ->  ==@Meelis Sha la==
 // Works through the app's API, so it runs against the local app or the hosted one.
 //
-//   node tools/own-highlights.mjs Meelis                          (local app on :3070)
-//   node tools/own-highlights.mjs Meelis https://…run.app         (hosted; asks for the band password,
+//   node tools/own-highlights.mjs Meelis                          (local app, band /andonix/)
+//   node tools/own-highlights.mjs Meelis https://…/<band>          (hosted; asks for the band password,
 //                                                                  or set SONGBOOK_PASSWORD)
 //   add --dry-run to only count what would change
 import readline from 'node:readline/promises';
@@ -10,9 +10,9 @@ import { MARK_OWNER_RE } from '../public/js/chords.js';
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
-const [owner, base = 'http://localhost:3070'] = args.filter((a) => a !== '--dry-run');
+const [owner, base = 'http://localhost:3070/andonix'] = args.filter((a) => a !== '--dry-run');
 if (!owner || !/^[^\s=+~@]+$/.test(owner)) {
-  console.error('usage: node tools/own-highlights.mjs <Name> [server-url] [--dry-run]   (one word, e.g. Meelis)');
+  console.error('usage: node tools/own-highlights.mjs <Name> [band-url] [--dry-run]   (one word, e.g. Meelis)');
   process.exit(1);
 }
 

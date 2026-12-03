@@ -16,7 +16,7 @@ async function localApi(t) {
   const { port } = portProbe.address();
   await new Promise(resolve => portProbe.close(resolve));
   const server = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], {
-    env: { ...process.env, SONGBOOK_DB: path.join(dir, 'test.db'), HOST: '127.0.0.1', PORT: String(port), SONGBOOK_PASSWORD: '' },
+    env: { ...process.env, SONGBOOK_DB: path.join(dir, 'test.db'), HOST: '127.0.0.1', PORT: String(port), SONGBOOK_PASSWORD: '', SONGBOOK_FIRST_BAND: 'test:Test band' },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   const exited = once(server, 'exit');
@@ -28,8 +28,8 @@ async function localApi(t) {
   await Promise.race([once(server.stdout, 'data'), exited.then(() => { throw Error('Songbook exited before starting'); })]);
   return async (method, endpoint, body, { member, status = 200 } = {}) => {
     const headers = { 'Content-Type': 'application/json' };
-    if (member) headers.Cookie = `sb_member=${member}`;
-    const res = await fetch(`http://127.0.0.1:${port}/api/${endpoint}`, { method, headers, body: JSON.stringify(body) });
+    if (member) headers.Cookie = `sb_m_test=${member}`;
+    const res = await fetch(`http://127.0.0.1:${port}/test/api/${endpoint}`, { method, headers, body: JSON.stringify(body) });
     const json = await res.json();
     assert.equal(res.status, status, JSON.stringify(json));
     return json;

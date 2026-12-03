@@ -7,9 +7,24 @@ Local app for chord/lyric sheets: a song library, a setlist builder, and an edit
 Needs Node.js 22.13 or newer (it uses the built-in `node:sqlite`; no `npm install`).
 
 - Windows: double-click `start.bat`
-- Or: `npm start`, then open http://localhost:3070
+- Or: `npm start`, then open http://localhost:3070 (with one band it opens that band, e.g. http://localhost:3070/andonix/)
 
-Data lives in `data/songbook.db`. *Settings & backup* lets you download or restore a JSON backup.
+Data lives in `data/`: `data/bands/<band>.db` per band, `data/admin.db` for the list of bands. *Settings & backup* lets you download or restore a JSON backup.
+
+## Several bands
+
+One site can hold several bands. Each band has:
+- **its own address**, e.g. `songbook.melism.ee/andonix/`
+- **its own password**
+- **its own data**: songs, setlists, members, private notes and Planner, in a separate database file. Bands can't see each other's data.
+
+**Admin page** (`/admin`): create bands, rename them, set or change their passwords, and download a backup of any band. On the hosted site it asks for the admin password (`SONGBOOK_ADMIN_PASSWORD`, set by `deploy.ps1`). Locally it's open. Changing a band's password signs that band's devices out.
+
+**Copy to another band:** the song editor has a **Copy to…** button when this device is also signed into another band. The other band gets an independent copy of the sheet; private notes and Planner readiness stay behind.
+
+**Start page** (`/`): with one band it goes straight to it; otherwise it lists the bands this device is signed into.
+
+**Upgrading from the single-band version:** on the first start, the old `data/songbook.db` moves into the first band (`SONGBOOK_FIRST_BAND`, default `andonix:Andonix`, as `address:Name`), and its old password (`SONGBOOK_PASSWORD`) becomes that band's password. The old file is kept as `songbook.db.migrated`. Everyone signs in once more; the old `/#/…` links work from the start page on devices that know one band.
 
 ## Sheet format
 
@@ -133,22 +148,23 @@ The example produces [this handoff JSON](public/examples/repertoire.json). Omit 
 
 ## Hosting on Google Cloud Run
 
-The same app runs on Cloud Run. Cloud Run's disk is temporary, so [Litestream](https://litestream.io) keeps the database in a Cloud Storage bucket:
-- When the container starts, it restores the database from the bucket.
-- While it runs, it streams every change back, about once a second.
+The same app runs on Cloud Run. Cloud Run's disk is temporary, so [Litestream](https://litestream.io) keeps the databases in a Cloud Storage bucket:
+- `admin.db` (the bands) and `bands/<band>.db` (one per band). The old single-band `songbook.db` stays in the bucket as a copy but is no longer written.
+- When the container starts, it restores the band list, then each band's database.
+- While it runs, it streams every change back, about once a second. A band created on the admin page is picked up within seconds.
 
-A shared **band password** protects the app. It only switches on when `SONGBOOK_PASSWORD` is set.
+Each band's password protects that band; the admin password protects `/admin`.
 
 **One-time setup:**
 1. Create a Google Cloud project with billing enabled.
 2. Install the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and run `gcloud auth login`.
 3. From this folder, in PowerShell: `.\deploy\deploy.ps1 -ProjectId <your-project-id>`
 
-The script enables the APIs, creates the bucket (with versioning) and a service account, and asks for the band password (stored in Secret Manager). It then builds and deploys, and prints the app's URL. Run the same command again to deploy updates, or add `-NewPassword` to change the password.
+The script enables the APIs, creates the bucket (with versioning) and a service account, and asks for the first band's password and the admin password (both stored in Secret Manager). It then builds and deploys, and prints the addresses. Run the same command again to deploy updates; add `-NewAdminPassword` to change the admin password. Band passwords are changed on the admin page.
 
-**Move your songs over:**
+**Move a band's songs over:**
 1. Local app: *Settings & backup → Download backup*.
-2. Hosted app: *Settings & backup → Restore from file*.
+2. Hosted app, in that band: *Settings & backup → Restore from file*.
 
 **Good to know:**
 - **One instance only.** It's deployed with `--max-instances 1`, because SQLite needs a single writer. Deploy when nobody is editing: during a rollout the old and new versions overlap briefly.
@@ -159,11 +175,12 @@ The script enables the APIs, creates the bucket (with versioning) and a service 
 
 ## Importing
 
-`node tools/import-json.mjs data.json` loads songs and setlists from JSON into the running server. Songs with an existing title are updated, not duplicated. `tools/andonix-import/` holds the conversion used for the band's Google Doc.
+`node tools/import-json.mjs data.json [http://localhost:3070/<band>]` loads songs and setlists from JSON into the running server. Songs with an existing title are updated, not duplicated. `tools/andonix-import/` holds the conversion used for the band's Google Doc.
 
 ## Files
 
-- `server.js`: HTTP + SQLite API; `auth.js`: optional band password
+- `server.js`: HTTP server: band addresses, admin page, start page
+- `band-app.js`: one band's database and JSON API; `bands.js`: the list of bands; `auth.js`: band and admin sign-in
 - `public/js/chords.js`: chord detection, parsing, transposition (unit-tested: `npm test`)
 - `public/js/sheet.js`: measuring and pagination (the same HTML is used for preview and print)
 - `public/js/app.js`: UI

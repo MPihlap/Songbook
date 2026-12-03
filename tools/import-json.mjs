@@ -1,15 +1,15 @@
 // Import songs + setlists from a JSON file into a running songbook server.
-// Usage: node tools/import-json.mjs import.json [http://localhost:3070]
+// Usage: node tools/import-json.mjs import.json [http://localhost:3070/<band>]
 // JSON: { songs: [{k, title, artist, key, tags, body, layout}], setlists: [{name, date, venue, notes, items: [{kind:'song', k} | {kind:'break', label}]}] }
 // Songs whose title already exists (case-insensitive) are updated instead of duplicated.
 import fs from 'node:fs';
 
-const [file, base = 'http://localhost:3070'] = process.argv.slice(2);
+const [file, base = 'http://localhost:3070/andonix'] = process.argv.slice(2);
 if (!file) { console.error('usage: node tools/import-json.mjs import.json [server]'); process.exit(1); }
 const data = JSON.parse(fs.readFileSync(file, 'utf8'));
 
 async function req(method, url, body) {
-  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const r = await fetch(base.replace(/\/$/, '') + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   if (!r.ok) throw new Error(`${method} ${url}: ${r.status} ${await r.text()}`);
   return r.json();
 }

@@ -33,7 +33,7 @@ async function req(method, url, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401) { // signed out (hosted version): go to the sign-in page, then come back here
-    location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    location.href = `login?next=${encodeURIComponent(location.pathname + location.search)}`; // this band's sign-in page
     throw new Error('Not signed in');
   }
   const data = await r.json().catch(() => ({}));
@@ -41,24 +41,37 @@ async function req(method, url, body) {
   return data;
 }
 const api = {
-  songs: () => req('GET', '/api/songs'),
-  song: (id) => req('GET', `/api/songs/${id}`),
-  createSong: (s) => req('POST', '/api/songs', s),
-  saveSong: (id, s) => req('PUT', `/api/songs/${id}`, s),
-  deleteSong: (id) => req('DELETE', `/api/songs/${id}`),
-  setlists: () => req('GET', '/api/setlists'),
-  setlist: (id) => req('GET', `/api/setlists/${id}`),
-  createSetlist: (s) => req('POST', '/api/setlists', s),
-  saveSetlist: (id, s) => req('PUT', `/api/setlists/${id}`, s),
-  deleteSetlist: (id) => req('DELETE', `/api/setlists/${id}`),
-  backup: () => req('GET', '/api/backup'),
-  restore: (d) => req('POST', '/api/restore', d),
-  members: () => req('GET', '/api/members'),
-  addMember: (name) => req('POST', '/api/members', { name }),
-  renameMember: (id, name) => req('PUT', `/api/members/${id}`, { name }),
-  deleteMember: (id) => req('DELETE', `/api/members/${id}`),
-  saveMyNote: (id, body) => req('PUT', `/api/songs/${id}/mynote`, { body }),
+  songs: () => req('GET', 'api/songs'),
+  song: (id) => req('GET', `api/songs/${id}`),
+  createSong: (s) => req('POST', 'api/songs', s),
+  saveSong: (id, s) => req('PUT', `api/songs/${id}`, s),
+  deleteSong: (id) => req('DELETE', `api/songs/${id}`),
+  setlists: () => req('GET', 'api/setlists'),
+  setlist: (id) => req('GET', `api/setlists/${id}`),
+  createSetlist: (s) => req('POST', 'api/setlists', s),
+  saveSetlist: (id, s) => req('PUT', `api/setlists/${id}`, s),
+  deleteSetlist: (id) => req('DELETE', `api/setlists/${id}`),
+  backup: () => req('GET', 'api/backup'),
+  restore: (d) => req('POST', 'api/restore', d),
+  members: () => req('GET', 'api/members'),
+  addMember: (name) => req('POST', 'api/members', { name }),
+  renameMember: (id, name) => req('PUT', `api/members/${id}`, { name }),
+  deleteMember: (id) => req('DELETE', `api/members/${id}`),
+  saveMyNote: (id, body) => req('PUT', `api/songs/${id}/mynote`, { body }),
+  band: () => req('GET', 'api/band'),
+  copySong: (id, to) => req('POST', `api/songs/${id}/copy`, { to }),
 };
+
+// ---------------- band ----------------
+// The app lives at /<band>/; each band has its own data, sign-in and member cookie.
+const BAND_SLUG = location.pathname.split('/')[1] || '';
+let band = { slug: BAND_SLUG, name: '', others: [] };
+async function loadBand() {
+  try { band = await api.band(); } catch { return; }
+  const brand = $('.top .brand');
+  if (brand) brand.textContent = `♪ ${band.name}`;
+  document.title = `${band.name} · Songbook`;
+}
 
 // ---------------- settings ----------------
 const DEFAULTS = { paper: 'A4', fontSize: 11, columns: 1, chordColor: '#b4432c', colorChords: true };
@@ -89,7 +102,7 @@ const FINE_POINTER = matchMedia('(pointer: fine)').matches;
   vv?.addEventListener('resize', setH);
   addEventListener('resize', setH);
 }
-const debounce = (fn, ms) => { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); fn(...a); }; d.cancel = () => clearTimeout(t); return d; };
+const debounce = (fn, ms) => { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); return fn(...a); }; d.cancel = () => clearTimeout(t); return d; };
 
 function toast(msg) {
   const t = $('#toast');
@@ -171,8 +184,8 @@ const notesOpt = () => ({ mode: notesView(), me: me?.name || null });
 
 function setMeCookie(id) {
   document.cookie = id
-    ? `sb_member=${id}; Path=/; Max-Age=${400 * 86400}; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
-    : 'sb_member=; Path=/; Max-Age=0';
+    ? `sb_m_${BAND_SLUG}=${id}; Path=/; Max-Age=${400 * 86400}; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
+    : `sb_m_${BAND_SLUG}=; Path=/; Max-Age=0`;
 }
 async function loadMembers() {
   const r = await api.members();
@@ -389,6 +402,7 @@ async function viewEditor(id, fromSetlist = null) {
       </span>
       <div class="spacer"></div>
       <span class="save-state" id="state">Saved</span>
+      ${band.others.length ? '<button class="ghost" id="copy-band" title="Put a copy of this song in another band you’re signed into">Copy to…</button>' : ''}
       <button class="play-btn" id="play" title="Fullscreen, swipe between ${fromSetlist ? 'the setlist’s songs' : 'songs'}">▶ Play</button>
     </div>
     <div class="tabbar" id="tabs"><button data-tab="edit" class="on">Edit</button><button data-tab="preview">Preview</button></div>
@@ -606,6 +620,25 @@ async function viewEditor(id, fromSetlist = null) {
     printHtml(songPagesHtml(res), [song.title, song.artist].filter(Boolean).join(' - ') || 'Song');
   };
   $('#print').onclick = doPrint;
+  const copyBtn = $('#copy-band');
+  if (copyBtn) copyBtn.onclick = () => {
+    const m = modal(`<h2>Copy “${esc(song.title || 'Untitled')}” to another band</h2>
+      <p class="muted">The other band gets its own copy of the sheet: later changes in one band don't affect the other.
+        Private notes and Planner readiness stay here.</p>
+      <div class="picker-list">${band.others.map((b) => `<button data-to="${esc(b.slug)}">${esc(b.name)}</button>`).join('')}</div>
+      <div class="foot"><button data-close>Cancel</button></div>`);
+    m.el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-to]');
+      if (!b) return;
+      b.disabled = true;
+      try {
+        if (dirty) await save.flush(); // copy what's on screen, not an older saved version
+        const r = await api.copySong(id, b.dataset.to);
+        m.close();
+        toast(`Copied to ${r.name}`);
+      } catch (err) { b.disabled = false; toast(`Copy failed: ${err.message}`); }
+    });
+  };
   $('#play').onclick = () => startPlay(fromSetlist ? `#/play/setlist/${fromSetlist}/s${id}` : `#/play/song/${id}`);
 
   // splitter drag
@@ -1231,8 +1264,9 @@ $('#btn-settings').onclick = () => {
     <ul class="members" id="s-members"></ul>
     <div class="row"><input id="s-mnew" placeholder="Add a member" style="flex:1"><button id="s-madd">Add</button></div>
     <h3>Backup</h3>
-    <p class="muted">Everything is stored in <code>songbook/data/songbook.db</code>. You can also download a JSON backup and restore it later or on another computer.</p>
+    <p class="muted">This band’s songs, setlists and notes are stored in <code>data/bands/${esc(BAND_SLUG)}.db</code>, separate from other bands. You can also download a JSON backup and restore it later or into another band.</p>
     <div class="row"><button id="s-backup">Download backup</button><button id="s-restore">Restore from file…</button><input type="file" id="s-file" accept=".json" hidden></div>
+    <p class="muted"><a href="logout">Sign out of ${esc(band.name || 'this band')}</a> on this device · <a href="/">All my bands</a></p>
     <div class="foot"><button data-close>Close</button><button class="primary" id="s-save">Save</button></div>`);
   const el = m.el;
   $('#s-paper', el).value = settings.paper; $('#s-fs', el).value = settings.fontSize; $('#s-cols', el).value = String(settings.columns);
@@ -1314,7 +1348,7 @@ if (directPrint) {
     document.body.dataset.ready = '1';
   })();
 } else {
-  loadMembers()
+  Promise.all([loadMembers(), loadBand()])
     .catch(() => {})
     .then(() => { route(); if (!me) pickMember(); });
 }

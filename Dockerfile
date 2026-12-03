@@ -13,7 +13,7 @@ RUN apt-get update \
  && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json server.js auth.js seed.js planner-routes.js planner-import.js ./
+COPY package.json server.js auth.js bands.js band-app.js seed.js planner-routes.js planner-import.js ./
 COPY public ./public
 COPY deploy/litestream.yml /etc/litestream.yml
 COPY deploy/entrypoint.sh /entrypoint.sh
@@ -21,7 +21,8 @@ COPY deploy/entrypoint.sh /entrypoint.sh
 RUN sed -i 's/\r$//' /entrypoint.sh /etc/litestream.yml && chmod +x /entrypoint.sh \
  && mkdir -p /data && chown node:node /data
 
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 SONGBOOK_DB=/data/songbook.db
+# /data: admin.db (the bands), bands/<slug>.db (one per band); songbook.db is the old single-band file.
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 SONGBOOK_DATA=/data SONGBOOK_DB=/data/songbook.db
 USER node
 EXPOSE 8080
 CMD ["/entrypoint.sh"]
