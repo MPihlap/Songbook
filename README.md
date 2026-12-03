@@ -93,6 +93,7 @@ The layout adapts to the screen:
 
 ## Setlists
 
+- The list is grouped into **Upcoming** (soonest first), **Past** (greyed out) and **Undated**. Gigs carry a red **Gig** tag and rehearsals a blue **Rehearsal** tag with their time. A past gig or rehearsal that hasn't been marked Performed or Completed in the Planner says so in orange. Printed rehearsal sheets have a REHEARSAL tag on the set list page and in the footers.
 - Pick songs from the library (click, or type and press Enter). Drag to reorder, and add set breaks.
 - Per-gig transpose for each song, without changing the song itself.
 - Running total of song lengths.

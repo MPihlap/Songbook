@@ -278,8 +278,13 @@ export function songPagesHtml(res, { footer = '', pageStart = 1, totalPages = nu
 /** Set list page: one big, readable list, auto-sized to fill one page. */
 export function setlistPageHtml(setlist, rows, settings, { showPages = true, totalPages = null } = {}) {
   const geo = geometry(settings.paper, 1);
-  const meta = [setlist.date, setlist.venue].filter(Boolean).map(esc).join(' · ');
-  const head = `<div class="cv-h"><div class="cv-title">${esc(setlist.name || 'Set list')}</div>${meta ? `<div class="cv-meta">${meta}</div>` : ''}</div>`;
+  const plan = setlist.options?.planner;
+  const reh = plan?.kind === 'rehearsal';
+  const time = reh ? [plan.start, plan.end].filter(Boolean).join('–') : '';
+  const meta = [setlist.date, time, setlist.venue].filter(Boolean).map(esc).join(' · ');
+  // An outlined tag, so rehearsal sheets stand out from gig sheets in black and white too
+  const tag = reh ? '<span class="cv-tag">Rehearsal</span>' : '';
+  const head = `<div class="cv-h${reh ? ' reh' : ''}"><div class="cv-title">${esc(setlist.name || 'Set list')}</div>${meta || tag ? `<div class="cv-meta">${tag}${meta}</div>` : ''}</div>`;
   const list = rows.map((r) => r.kind === 'break'
     ? `<div class="cv-br">${esc(r.label || 'Break')}</div>`
     : `<div class="cv-row"><span class="cv-n">${r.n}</span><span class="cv-t">${esc(r.title)}</span><span class="cv-k">${esc(r.key || '')}</span>${showPages ? `<span class="cv-p">${r.page ?? ''}</span>` : ''}</div>`).join('');

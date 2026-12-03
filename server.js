@@ -203,9 +203,11 @@ route('PUT', '/api/songs/:id', ({ id }, body) => {
 route('DELETE', '/api/songs/:id', ({ id }) => { db.prepare('DELETE FROM songs WHERE id = ?').run(id); return { ok: true }; });
 
 route('GET', '/api/setlists', () =>
-  db.prepare(`SELECT s.id, s.name, s.date, s.venue, s.updated_at,
+  db.prepare(`SELECT s.id, s.name, s.date, s.venue, s.updated_at, s.options,
     (SELECT COUNT(*) FROM setlist_items i WHERE i.setlist_id = s.id AND i.kind = 'song') AS song_count
-    FROM setlists s ORDER BY s.date DESC, s.updated_at DESC`).all());
+    FROM setlists s ORDER BY s.date DESC, s.updated_at DESC`).all()
+    // the list only needs the planner part (gig or rehearsal, status, time)
+    .map(({ options, ...l }) => ({ ...l, planner: parseJson(options)?.planner || {} })));
 
 route('GET', '/api/setlists/:id', ({ id }) => getSetlist(id));
 

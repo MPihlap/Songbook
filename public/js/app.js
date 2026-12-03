@@ -6,6 +6,24 @@ import {
   layoutSong, songPagesHtml, setlistPageHtml, geometry, esc, parseDuration, formatDuration,
 } from './sheet.js';
 import { viewPlanner } from './planner-view.js';
+import { GIG_STATUS, REHEARSAL_STATUS, listKind, listStatus } from './planner-model.js';
+
+/** Gig or rehearsal, with its status and rehearsal time, for labelling setlists. */
+function setlistKind(planner) {
+  const l = { planner: planner || {} };
+  const reh = listKind(l) === 'rehearsal', status = listStatus(l);
+  return {
+    reh, status,
+    time: reh ? [l.planner.start, l.planner.end].filter(Boolean).join('–') : '',
+    statusLabel: (reh ? REHEARSAL_STATUS : GIG_STATUS)[status],
+  };
+}
+/** Today as YYYY-MM-DD in local time (toISOString would give UTC). */
+function localDate() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const kindChip = (k) => `<span class="kind ${k.reh ? 'reh' : 'gig'}">${k.reh ? 'Rehearsal' : 'Gig'}</span>`;
 
 // ---------------- api ----------------
 async function req(method, url, body) {
@@ -670,11 +688,29 @@ async function viewSetlists() {
     <div class="bar"><h1>Setlists</h1><div class="spacer"></div><button class="primary" id="new">New setlist</button></div>
     <div id="list"></div></div>`;
   const lists = await api.setlists();
+  const row = (l, past) => {
+    const k = setlistKind(l.planner);
+    // "Planned" is the normal state of a gig, so it's only spelled out once the date has passed
+    // (a reminder to mark it Performed, which adds its songs to the Planner's history)
+    const stale = past && ['planned', 'proposed', 'confirmed'].includes(k.status);
+    const status = stale ? `<span class="kind-st stale">${k.reh ? 'not marked completed' : 'not marked performed'}</span>`
+      : k.reh || k.status !== 'planned' ? `<span class="kind-st">${esc(k.statusLabel)}</span>` : '';
+    return `<tr data-id="${l.id}" class="${k.reh ? 'reh' : 'gig'} st-${k.status}${past ? ' past' : ''}">
+      <td class="title">${kindChip(k)} ${esc(l.name || 'Untitled')} ${status}</td>
+      <td>${esc(l.date)}${k.time ? ` <span class="muted">${esc(k.time)}</span>` : ''}</td><td>${esc(l.venue)}</td><td>${l.song_count}</td>
+      <td class="actions"><button class="icon" data-dup="${l.id}" title="Duplicate">⧉</button> <button class="icon danger" data-del="${l.id}" title="Delete">✕</button></td></tr>`;
+  };
+  const group = (label, items, past) => !items.length ? ''
+    : `<tr class="group"><td colspan="5">${label} <span>${items.length}</span></td></tr>${items.map((l) => row(l, past)).join('')}`;
   const render = () => {
+    const today = localDate();
+    // upcoming: soonest first; past: most recent first; today still counts as upcoming
+    const upcoming = lists.filter((l) => l.date && l.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+    const past = lists.filter((l) => l.date && l.date < today).sort((a, b) => b.date.localeCompare(a.date));
+    const undated = lists.filter((l) => !l.date);
     $('#list').innerHTML = !lists.length ? '<div class="empty">No setlists yet.</div>'
       : `<table class="list"><thead><tr><th>Name</th><th>Date</th><th>Venue</th><th>Songs</th><th></th></tr></thead><tbody>
-      ${lists.map((l) => `<tr data-id="${l.id}"><td class="title">${esc(l.name || 'Untitled')}</td><td>${esc(l.date)}</td><td>${esc(l.venue)}</td><td>${l.song_count}</td>
-        <td class="actions"><button class="icon" data-dup="${l.id}" title="Duplicate">⧉</button> <button class="icon danger" data-del="${l.id}" title="Delete">✕</button></td></tr>`).join('')}
+      ${group('Upcoming', upcoming, false)}${group('Past', past, true)}${group('Undated', undated, false)}
       </tbody></table>`;
   };
   render();
@@ -731,6 +767,7 @@ async function buildSetlistDoc(sl, opts) {
     const res = opts.songs ? layoutSong(song, { settings, transpose: it.transpose, badge: n, notes: notesOpt() }) : null;
     parts.push({ kind: 'song', n, song, res, key: targetKey(song.key, song.body, it.transpose).key });
   }
+  const reh = sl.options?.planner?.kind === 'rehearsal';
   let page = opts.cover ? 2 : 1;
   for (const p of parts) if (p.res) { p.page = page; page += p.res.pages.length; }
   const total = page - 1;
@@ -740,7 +777,7 @@ async function buildSetlistDoc(sl, opts) {
       settings, { showPages: opts.songs, totalPages: opts.songs ? total : null });
   }
   for (const p of parts) {
-    if (p.res) html += songPagesHtml(p.res, { footer: `${sl.name} · ${p.n}. ${p.song.title}`, pageStart: p.page, totalPages: total });
+    if (p.res) html += songPagesHtml(p.res, { footer: `${reh ? 'Rehearsal · ' : ''}${sl.name} · ${p.n}. ${p.song.title}`, pageStart: p.page, totalPages: total });
   }
   return { html, total };
 }
@@ -751,10 +788,12 @@ async function viewSetlist(id) {
   songCache.clear();
   sl.options = { cover: true, songs: true, ...sl.options };
   const zoom = localStorage.getItem('songbook.zoom.sl') || 'fit';
+  const kind = setlistKind(sl.options.planner);
 
-  view.innerHTML = `<div class="ed sl view-list">
+  view.innerHTML = `<div class="ed sl view-list ${kind.reh ? 'is-reh' : 'is-gig'}">
     <div class="meta">
       <a class="back" href="#/setlists" title="Back to setlists">←</a>
+      <span title="${esc(kind.statusLabel)}${kind.reh ? ' rehearsal' : ' gig'} · change it in the Planner">${kindChip(kind)}${sl.date && sl.date < localDate() ? ' <span class="kind past">Past</span>' : ''}${kind.time ? ` <span class="muted">${esc(kind.time)}</span>` : ''}</span>
       <input class="title-in" id="name" placeholder="Setlist name">
       <label class="inline">Date <input type="date" id="date"></label>
       <input id="venue" placeholder="Venue" style="width:200px">
