@@ -124,3 +124,20 @@ test('member notes', () => {
   assert.deepEqual(sections[0].units.map((u) => u.kind), ['chords', 'mnote', 'lyric']);
   assert.equal(transposeSource('{Meelis: play G here}', 2, false), '{Meelis: play G here}');
 });
+
+test('bass note alone (/D): only the bass moves', () => {
+  for (const c of ['/D', '/F#', '/Bb', '(/E)']) assert.ok(isChordLine(c), c);
+  assert.ok(isChord('/D') && isChord('/F#') && isChord('/Bb'));
+  for (const w of ['/', '//', '/Dad', '/d', 'D/']) assert.ok(!isChord(w), w);
+  assert.ok(isChordLine('G    /F#   Em   /D'));
+  assert.ok(isChordLine('| C  /B  | Am  /G |'));
+  assert.ok(!isChordLine('and/or we go'));
+  // transposes like any other chord, keeping columns
+  assert.equal(transposeChordLine('G    /F#   Em   /D', 2, false), 'A    /G#   F#m  /E');
+  assert.equal(transposeChord('/Bb', 2, true), '/C');
+  // inline ChordPro
+  assert.deepEqual(splitInline('[G]Here comes the [/F#]sun').chords.trim().split(/\s+/), ['G', '/F#']);
+  assert.equal(transposeSource('[C]la [/B]la', 2, false), '[D]la [/C#]la');
+  // a leading bass-only chord doesn't decide the key: this sheet is in F, so it keeps flats
+  assert.equal(targetKey('', '/F#\nF   /E   Dm', 0).flats, true);
+});

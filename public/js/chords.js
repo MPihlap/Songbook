@@ -8,7 +8,8 @@ const NOTE_INDEX = {
 };
 const NOTE = '[A-G](?:#|b)?';
 const SUFFIX = '(?:maj|Maj|min|dim|aug|sus|add|alt|no|m|M|\\+|-|°|ø|Δ|\\d+|[b#](?=\\d)|\\(|\\)|,)*';
-const CHORD_RE = new RegExp(`^${NOTE}${SUFFIX}(?:\\/${NOTE})?$`);
+// A full chord (G, Am7, D/F#) or a bass note alone (/F#: same chord, only the bass moves).
+const CHORD_RE = new RegExp(`^(?:${NOTE}${SUFFIX}(?:\\/${NOTE})?|\\/${NOTE})$`);
 const NOTE_G = new RegExp(NOTE, 'g');
 const SYMBOL_RE = /^(?:\|\|?|\|:|:\|\|?|-+|\/+|%|\.+|x\d+|\d+x|\(x?\d+x?\)|N\.?C\.?|\*+|>|<|~|\(|\)|\[|\]|\d+\/\d+)$/i;
 /** "Intro:" / "Verse 1:" / "Solo -" style prefix allowed in front of a chord line. */
@@ -102,10 +103,11 @@ export function targetKey(key, body, n = 0) {
 
 function firstChord(body = '') {
   for (const line of body.split('\n')) {
-    const inline = line.match(/\[([^\]\s]+)\]/);
-    if (inline && isChord(inline[1])) return inline[1];
+    // a bass note alone (/F#) says nothing about the key: skip it
+    const inline = [...line.matchAll(/\[([^\]\s]+)\]/g)].find((m) => isChord(m[1]) && !m[1].startsWith('/'));
+    if (inline) return inline[1];
     if (isChordLine(line)) {
-      const t = lineTokens(line).find((x) => classify(x.text) === 'chord');
+      const t = lineTokens(line).find((x) => classify(x.text) === 'chord' && !/^[([|]*\//.test(x.text));
       if (t) return t.text.replace(/^[([|]+/, '');
     }
   }
